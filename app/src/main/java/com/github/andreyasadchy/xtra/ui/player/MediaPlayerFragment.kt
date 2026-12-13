@@ -433,6 +433,9 @@ class MediaPlayerFragment : PlayerFragment() {
         serviceConnection = null
         playbackService?.stopSelf()
         playbackService = null
+        context?.let { ctx ->
+            runCatching { ctx.stopService(Intent(ctx, MediaPlayerService::class.java)) }
+        }
     }
 
     override fun retry(item: String) {

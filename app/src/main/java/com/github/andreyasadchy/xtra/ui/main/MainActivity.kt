@@ -2852,11 +2852,12 @@ class MainActivity : AppCompatActivity() {
         dismissTvOledScreensaver()
         if (isTv && ::binding.isInitialized) {
             tvLiveAlerts.stop()
-            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.releaseAll()
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.releaseAll(includeInPlayer = true)
         }
         leaveHandler.removeCallbacks(leaveApp)
         keepPlayerInBackground = false
         if (isTv && !openingOwnScreen && !isChangingConfigurations && !recreatingActivity) {
+            com.github.andreyasadchy.xtra.ui.player.TvStreamSwitcher.dismissActive(this)
             val player = playerFragment as? PlayerFragment
             if (player?.keepsPlayingWhenAppLeft() == true) {
                 keepPlayerInBackground = true

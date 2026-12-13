@@ -40,6 +40,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
     private val viewModel: TvHomeViewModel by activityViewModels { TvHomeViewModelFactory }
     private val previewLogin = mutableStateOf<String?>(null)
     private val previewPlayer = mutableStateOf<ExoPlayer?>(null)
+    private val previewFirstFrame = mutableStateOf(false)
     private var previewJob: Job? = null
     // snapshot states: the cards that read them follow their changes
     private val homeStamp = androidx.compose.runtime.mutableLongStateOf(0L)
@@ -615,6 +616,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                         sections = sections,
                         previewLogin = { previewLogin.value },
                         previewPlayer = { previewPlayer.value },
+                        previewReady = { previewFirstFrame.value },
                         actions = actions,
                         hero = heroStream,
                         heroQueue = heroQueue,
@@ -1030,13 +1032,15 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
         scheduledOwner = owner
         previewJob = viewLifecycleOwner.lifecycleScope.launch {
             delay(com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.startDelayMs(context))
-            if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
+            if (!viewLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+                com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
                 (activity as? MainActivity)?.isTvSideMenuOpen() == true
             ) {
                 return@launch
             }
             val url = com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.getPlaylistUrl(context, login) ?: return@launch
-            if (com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
+            if (!viewLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+                com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended ||
                 (activity as? MainActivity)?.isTvSideMenuOpen() == true
             ) {
                 return@launch
@@ -1045,6 +1049,9 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
             val player = previewPlayer.value ?: com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.createPlayer(context).also {
                 previewPlayer.value = it
             }
+            previewFirstFrame.value = false
+            previewFirstFrameListener?.let { player.removeListener(it) }
+            previewFirstFrameListener = null
             previewAdGuardCancel?.invoke()
             previewAdGuardCancel = null
             previewAdGuardListener?.let { player.removeListener(it) }
@@ -1056,13 +1063,32 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !wantSound)
                     .build()
             }
+            val firstFrameListener = object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    player.removeListener(this)
+                    if (previewFirstFrameListener === this) {
+                        previewFirstFrameListener = null
+                    }
+                    if (previewLogin.value == login &&
+                        viewLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                    ) {
+                        previewFirstFrame.value = true
+                    }
+                }
+            }
+            previewFirstFrameListener = firstFrameListener
+            player.addListener(firstFrameListener)
             com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.createPreviewAdGuard(
                 context = context,
                 scope = viewLifecycleOwner.lifecycleScope,
                 player = player,
                 channelLogin = login,
                 wantSound = { !previewMuted && com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.hasSound(context) },
-                isStillActive = { previewLogin.value == login && !com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended },
+                isStillActive = {
+                    previewLogin.value == login &&
+                        viewLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        !com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.suspended
+                },
             )?.let { (guard, cancel) ->
                 previewAdGuardListener = guard
                 previewAdGuardCancel = cancel
@@ -1086,6 +1112,7 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
     private var scheduledMuted = false
     private var scheduledOwner: Any? = null
     private val heroPreviewOwner = Any()
+    private var previewFirstFrameListener: Player.Listener? = null
     private var previewAdGuardListener: androidx.media3.common.Player.Listener? = null
     private var previewAdGuardCancel: (() -> Unit)? = null
 
@@ -1095,6 +1122,9 @@ class TvHomeFragment : Fragment(), com.github.andreyasadchy.xtra.ui.tv.TvPreview
         scheduledOwner = null
         previewJob?.cancel()
         previewJob = null
+        previewFirstFrame.value = false
+        previewFirstFrameListener?.let { previewPlayer.value?.removeListener(it) }
+        previewFirstFrameListener = null
         previewAdGuardCancel?.invoke()
         previewAdGuardCancel = null
         previewAdGuardListener?.let { previewPlayer.value?.removeListener(it) }

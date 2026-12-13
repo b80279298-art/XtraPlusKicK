@@ -91,8 +91,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
-import com.github.andreyasadchy.xtra.ui.tv.tvHorizontalFade
+import com.github.andreyasadchy.xtra.ui.tv.tvCardHorizontalFade
 import com.github.andreyasadchy.xtra.ui.tv.tvTopFade
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.tv.material3.Icon
@@ -232,6 +234,8 @@ private val CardCapsuleShape12 = RoundedCornerShape(12.dp)
 private val CardTopCornersShape12 = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
 private val CardBadgeShape5 = RoundedCornerShape(5.dp)
 private val CardBadgeShape2 = RoundedCornerShape(2.dp)
+private val CoStreamPillShape7 = RoundedCornerShape(7.dp)
+private val CoStreamPillShape5 = RoundedCornerShape(5.dp)
 private val SeeAllShape14 = RoundedCornerShape(14.dp)
 private val StreamBottomScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
     listOf(Color.Transparent, Color(0x80000000))
@@ -247,14 +251,9 @@ internal fun HomeCardCapsule(
     activeVideoPreview: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val context = LocalContext.current
-    val hasWallpaper = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActiveReactive(context)
-    val surfaceColor = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardSurfaceColor(
-        context = context,
-        focused = focused,
-        defaultColor = Color(0xE013121C),
-        defaultFocusedColor = Color(0xEB1A1927),
-    )
+    val signals = LocalHomeCardSignals.current
+    val hasWallpaper = signals.hasWallpaper
+    val surfaceColor = if (focused) signals.cardFocusedSurfaceColor else signals.cardSurfaceColor
     val shape = if (cornerRadius == 12.dp) CardCapsuleShape12 else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val borderMod = when {
         focused -> Modifier.border(width = 2.6.dp, color = Color.White, shape = shape)
@@ -312,6 +311,7 @@ internal fun StreamCard(
     stream: Stream,
     previewLogin: () -> String?,
     previewPlayer: () -> ExoPlayer?,
+    previewReady: () -> Boolean = { true },
     actions: TvHomeActions,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -339,7 +339,8 @@ internal fun StreamCard(
             actions.onStreamCardFocus?.invoke(cardOwner, stream, isFocused)
                 ?: if (isFocused) actions.onStreamFocused(stream) else actions.onStreamUnfocused(stream)
         },
-        grown = { previewing && previewPlayer() != null },
+        // Wait for the first rendered preview frame before animating card zoom (matches Followed grid behavior)
+        grown = { previewing && previewReady() },
         // 2 cards a row: already big, they do not grow; 3: half bigger, 4 and more: twice as big
         growth = when (actions.cardsPerRow.coerceIn(2, 6)) {
             2 -> 1f
@@ -353,8 +354,9 @@ internal fun StreamCard(
                 actions.onStreamCardFocus?.invoke(cardOwner, stream, true) ?: actions.onStreamFocused(stream)
             }
         }
-        val player = previewPlayer()
-        val activePreview = previewing && player != null && focused
+        // Only the actively focused previewing card reads previewPlayer(), preventing sibling card recompositions
+        val player = if (previewing && focused) previewPlayer() else null
+        val activePreview = player != null
         HomeCardCapsule(focused = focused, activeVideoPreview = activePreview) {
             Box(
                 Modifier
@@ -374,7 +376,7 @@ internal fun StreamCard(
                     contentScale = ContentScale.Crop,
                     modifier = if (activePreview) Modifier.fillMaxSize().clip(CardTopCornersShape12) else Modifier.fillMaxSize()
                 )
-                if (activePreview) {
+                if (activePreview && player != null) {
                     val cornerRadiusPx = with(LocalDensity.current) { 12.dp.roundToPx() }
                     AndroidView(
                         factory = { context ->
@@ -479,9 +481,15 @@ internal fun StreamCard(
                     )
                 }
                 // optional stream language badge at the top right (disabled by default)
-                if (LocalHomeCardSignals.current.showStreamLanguage) {
+                if (signals.showStreamLanguage) {
                     stream.displayLanguageCode?.let { langCode ->
-                        val flagSpec = com.github.andreyasadchy.xtra.ui.common.StreamLanguageBadge.flagSpec(langCode)
+                        val flagW = if (small) 12f else 14f
+                        val flagH = if (small) 8.5f else 10f
+                        val flagBitmap = remember(playbackContext, langCode, flagW, flagH) {
+                            com.github.andreyasadchy.xtra.ui.common.StreamLanguageBadge
+                                .getFlagBitmap(playbackContext, langCode, flagW, flagH)
+                                ?.asImageBitmap()
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -491,46 +499,12 @@ internal fun StreamCard(
                                 .background(Color(0xBC000000))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
-                            if (flagSpec != null) {
-                                val flagW = if (small) 12.dp else 14.dp
-                                val flagH = if (small) 8.5.dp else 10.dp
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = flagW, height = flagH)
-                                        .clip(CardBadgeShape2)
-                                        .border(0.5.dp, Color(0x38FFFFFF), CardBadgeShape2),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when (flagSpec) {
-                                        is com.github.andreyasadchy.xtra.ui.common.StreamLanguageBadge.FlagSpec.Vertical -> {
-                                            Row(Modifier.fillMaxSize()) {
-                                                flagSpec.colors.forEach { argb ->
-                                                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(argb)))
-                                                }
-                                            }
-                                        }
-                                        is com.github.andreyasadchy.xtra.ui.common.StreamLanguageBadge.FlagSpec.Horizontal -> {
-                                            Column(Modifier.fillMaxSize()) {
-                                                flagSpec.colors.forEach { argb ->
-                                                    Box(Modifier.weight(1f).fillMaxWidth().background(Color(argb)))
-                                                }
-                                            }
-                                        }
-                                        is com.github.andreyasadchy.xtra.ui.common.StreamLanguageBadge.FlagSpec.Dot -> {
-                                            Box(
-                                                modifier = Modifier.fillMaxSize().background(Color(flagSpec.bgColor)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(if (small) 4.5.dp else 5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(flagSpec.dotColor)),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            if (flagBitmap != null) {
+                                Image(
+                                    bitmap = flagBitmap,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(width = flagW.dp, height = flagH.dp),
+                                )
                                 Spacer(Modifier.width(5.dp))
                             }
                             Text(
@@ -625,7 +599,7 @@ internal fun CoStreamCountPill(
     val count = signals.coStreamCount(stream.channelId, stream.channelLogin)
     if (count > 0) {
         Spacer(Modifier.width(if (hero) 10.dp else 5.dp))
-        val corner = RoundedCornerShape(if (hero) 7.dp else 5.dp)
+        val corner = if (hero) CoStreamPillShape7 else CoStreamPillShape5
         Text(
             text = "+$count",
             fontSize = when {
@@ -668,6 +642,7 @@ internal fun ResumeRow(
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val count = actions.cardsPerRow.coerceIn(2, 6)
         val cardWidth = (screenWidth - 24.dp - 16.dp * count) / (count + 0.25f)
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
@@ -675,12 +650,6 @@ internal fun ResumeRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -690,7 +659,17 @@ internal fun ResumeRow(
                         width = cardWidth,
                         item = item,
                         actions = actions,
-                        modifier = Modifier.leftEdge(index, actions.openMenu).then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier).then(cardModifier(index, item.id))
+                        modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
+                            .leftEdge(index, actions.openMenu)
+                            .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
+                            .then(cardModifier(index, item.id))
                             .onFocusChanged { if (it.hasFocus) actions.onPictureFocused(item) },
                         onSelected = { onCardSelected(index, item.id) },
                     )
@@ -716,6 +695,7 @@ internal fun VideoRow(
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val count = actions.cardsPerRow.coerceIn(2, 6)
         val cardWidth = (screenWidth - 24.dp - 16.dp * count) / (count + 0.25f)
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
@@ -723,12 +703,6 @@ internal fun VideoRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -739,7 +713,17 @@ internal fun VideoRow(
                         width = cardWidth,
                         video = item,
                         actions = actions,
-                        modifier = Modifier.leftEdge(index, actions.openMenu).then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier).then(cardModifier(index, itemKey))
+                        modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
+                            .leftEdge(index, actions.openMenu)
+                            .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
+                            .then(cardModifier(index, itemKey))
                             .onFocusChanged { if (it.hasFocus) actions.onPictureFocused(item) },
                         onSelected = { onCardSelected(index, itemKey) },
                     )
@@ -748,7 +732,19 @@ internal fun VideoRow(
                     item(key = "seeAll", contentType = "see_all") {
                         val seeAllIndex = row.items.size
                         val metaExtra = if (cardWidth < 230.dp) 58.dp else 66.dp
-                        SeeAllCard(width = 124.dp, height = cardWidth * (9f / 16f) + metaExtra, modifier = cardModifier(seeAllIndex, "seeAll")) {
+                        SeeAllCard(
+                            width = 124.dp,
+                            height = cardWidth * (9f / 16f) + metaExtra,
+                            modifier = Modifier
+                                .tvCardHorizontalFade(
+                                    listState = state,
+                                    itemIndex = seeAllIndex,
+                                    startWidth = 56.dp,
+                                    endWidth = 56.dp,
+                                    isRtl = isRtl,
+                                )
+                                .then(cardModifier(seeAllIndex, "seeAll")),
+                        ) {
                             onCardSelected(seeAllIndex, "seeAll")
                             row.onSeeAll?.invoke() ?: actions.seeAll(row.seeAllId)
                         }
@@ -1201,6 +1197,7 @@ internal fun ClipRow(
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val count = actions.cardsPerRow.coerceIn(2, 6)
         val cardWidth = (screenWidth - 24.dp - 16.dp * count) / (count + 0.25f)
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
@@ -1208,12 +1205,6 @@ internal fun ClipRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1226,6 +1217,13 @@ internal fun ClipRow(
                         queue = row.items,
                         actions = actions,
                         modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
                             .leftEdge(index, actions.openMenu)
                             .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
                             .then(cardModifier(index, itemKey))

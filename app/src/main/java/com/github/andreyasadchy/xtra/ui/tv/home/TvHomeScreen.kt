@@ -93,7 +93,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.andreyasadchy.xtra.ui.tv.tvCardHorizontalFade
-import com.github.andreyasadchy.xtra.ui.tv.tvHorizontalFade
 import com.github.andreyasadchy.xtra.ui.tv.tvRowTopFade
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.tv.material3.Icon
@@ -213,6 +212,9 @@ internal class HomeCardSignals(
     val isVerticalScrolling: () -> Boolean = { false },
     val cardZoom: () -> Boolean = { false },
     val showStreamLanguage: Boolean = false,
+    val hasWallpaper: Boolean = false,
+    val cardSurfaceColor: Color = Color(0xE013121C),
+    val cardFocusedSurfaceColor: Color = Color(0xEB1A1927),
 )
 
 internal val LocalHomeCardSignals = androidx.compose.runtime.staticCompositionLocalOf { HomeCardSignals() }
@@ -246,6 +248,7 @@ fun TvHomeScreen(
     sections: List<TvHomeSection>,
     previewLogin: () -> String?,
     previewPlayer: () -> ExoPlayer?,
+    previewReady: () -> Boolean = { true },
     actions: TvHomeActions,
     hero: Stream? = null,
     heroQueue: List<Stream> = emptyList(),
@@ -261,9 +264,11 @@ fun TvHomeScreen(
     val firstCard = remember { FocusRequester() }
     val peek = with(LocalDensity.current) { 56.dp.roundToPx() }
     // a row with the focus glides to the top, with the end of the row above still in sight (Google TV)
-    val bringRow: (Int) -> Unit = { index ->
-        scope.launch {
-            listState.animateScrollToItem(index, if (index <= 0) 0 else -peek)
+    val bringRow: (Int) -> Unit = remember(scope, listState, peek) {
+        { index ->
+            scope.launch {
+                listState.animateScrollToItem(index, if (index <= 0) 0 else -peek)
+            }
         }
     }
     val favoritesState = com.github.andreyasadchy.xtra.ui.tv.TvFavorites.items.collectAsState()
@@ -277,7 +282,27 @@ fun TvHomeScreen(
     val showStreamLanguage = remember(signalsContext, resumeTickVal) {
         signalsContext.prefs().getBoolean(com.github.andreyasadchy.xtra.util.C.TV_SHOW_STREAM_LANGUAGE, false)
     }
-    val cardSignals = remember(listState, actions, showStreamLanguage) {
+    val wallpaperRevision = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.surfaceRevision.intValue
+    val hasWallpaper = remember(signalsContext, wallpaperRevision) {
+        com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActive(signalsContext)
+    }
+    val cardSurfaceColor = remember(signalsContext, wallpaperRevision) {
+        com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardSurfaceColor(
+            context = signalsContext,
+            focused = false,
+            defaultColor = Color(0xE013121C),
+            defaultFocusedColor = Color(0xEB1A1927),
+        )
+    }
+    val cardFocusedSurfaceColor = remember(signalsContext, wallpaperRevision) {
+        com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardSurfaceColor(
+            context = signalsContext,
+            focused = true,
+            defaultColor = Color(0xE013121C),
+            defaultFocusedColor = Color(0xEB1A1927),
+        )
+    }
+    val cardSignals = remember(listState, actions, showStreamLanguage, hasWallpaper, cardSurfaceColor, cardFocusedSurfaceColor) {
         HomeCardSignals(
             isFavorite = { login -> !login.isNullOrBlank() && favoriteLoginsState.value.contains(login.lowercase()) },
             playbackBadge = { ctx, login ->
@@ -289,6 +314,9 @@ fun TvHomeScreen(
             isVerticalScrolling = { listState.isScrollInProgress },
             cardZoom = { actions.cardZoom },
             showStreamLanguage = showStreamLanguage,
+            hasWallpaper = hasWallpaper,
+            cardSurfaceColor = cardSurfaceColor,
+            cardFocusedSurfaceColor = cardFocusedSurfaceColor,
         )
     }
     val hasHero = hero != null
@@ -302,65 +330,67 @@ fun TvHomeScreen(
     var userMoved by remember { mutableStateOf(false) }
     val firstNonSkeletonSectionIndex = sections.indexOfFirst { it !is TvHomeSection.Skeleton }
     val hasCards = hasHero || firstNonSkeletonSectionIndex >= 0
-    val allRows = buildList {
-        if (hasHero) {
-            add(HomeRowInfo(0, "hero", listOf("watch", "channel")))
-        }
-        sections.forEachIndexed { idx, section ->
-            val listIndex = heroOffset + idx
-            when (section) {
-                is TvHomeSection.Skeleton -> Unit
-                is TvHomeSection.Streams -> {
-                    if (section.row.items.isNotEmpty()) {
-                        val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
-                        val keys = section.row.items.mapIndexed { i, s -> s.channelLogin ?: "stream_$i" } +
-                            if (hasSeeAll) listOf("seeAll") else emptyList()
-                        add(HomeRowInfo(listIndex, section.key, keys))
+    val allRows = remember(hasHero, sections) {
+        buildList {
+            if (hasHero) {
+                add(HomeRowInfo(0, "hero", listOf("watch", "channel")))
+            }
+            sections.forEachIndexed { idx, section ->
+                val listIndex = heroOffset + idx
+                when (section) {
+                    is TvHomeSection.Skeleton -> Unit
+                    is TvHomeSection.Streams -> {
+                        if (section.row.items.isNotEmpty()) {
+                            val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
+                            val keys = section.row.items.mapIndexed { i, s -> s.channelLogin ?: "stream_$i" } +
+                                if (hasSeeAll) listOf("seeAll") else emptyList()
+                            add(HomeRowInfo(listIndex, section.key, keys))
+                        }
                     }
-                }
-                is TvHomeSection.MultiStreams -> {
-                    if (section.row.items.isNotEmpty()) {
-                        add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.group.id }))
+                    is TvHomeSection.MultiStreams -> {
+                        if (section.row.items.isNotEmpty()) {
+                            add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.group.id }))
+                        }
                     }
-                }
-                is TvHomeSection.Resume -> {
-                    if (section.row.items.isNotEmpty()) {
-                        add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.id }))
+                    is TvHomeSection.Resume -> {
+                        if (section.row.items.isNotEmpty()) {
+                            add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.id }))
+                        }
                     }
-                }
-                is TvHomeSection.RecentChannels -> {
-                    if (section.row.items.isNotEmpty()) {
-                        add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.login.lowercase() }))
+                    is TvHomeSection.RecentChannels -> {
+                        if (section.row.items.isNotEmpty()) {
+                            add(HomeRowInfo(listIndex, section.key, section.row.items.map { it.login.lowercase() }))
+                        }
                     }
-                }
-                is TvHomeSection.Videos -> {
-                    if (section.row.items.isNotEmpty()) {
-                        val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
-                        val keys = section.row.items.mapIndexed { i, v -> v.id ?: "video$i" } +
-                            if (hasSeeAll) listOf("seeAll") else emptyList()
-                        add(HomeRowInfo(listIndex, section.key, keys))
+                    is TvHomeSection.Videos -> {
+                        if (section.row.items.isNotEmpty()) {
+                            val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
+                            val keys = section.row.items.mapIndexed { i, v -> v.id ?: "video$i" } +
+                                if (hasSeeAll) listOf("seeAll") else emptyList()
+                            add(HomeRowInfo(listIndex, section.key, keys))
+                        }
                     }
-                }
-                is TvHomeSection.Clips -> {
-                    if (section.row.items.isNotEmpty()) {
-                        add(HomeRowInfo(listIndex, section.key, section.row.items.mapIndexed { i, c -> c.id ?: "clip$i" }))
+                    is TvHomeSection.Clips -> {
+                        if (section.row.items.isNotEmpty()) {
+                            add(HomeRowInfo(listIndex, section.key, section.row.items.mapIndexed { i, c -> c.id ?: "clip$i" }))
+                        }
                     }
-                }
-                is TvHomeSection.Stats -> {
-                    add(HomeRowInfo(listIndex, section.key, listOf("stats")))
-                }
-                is TvHomeSection.Games -> {
-                    if (section.row.items.isNotEmpty()) {
-                        val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
-                        val keys = section.row.items.mapIndexed { i, g -> g.id ?: g.name ?: "game_$i" } +
-                            if (hasSeeAll) listOf("seeAll") else emptyList()
-                        add(HomeRowInfo(listIndex, section.key, keys))
+                    is TvHomeSection.Stats -> {
+                        add(HomeRowInfo(listIndex, section.key, listOf("stats")))
                     }
-                }
-                is TvHomeSection.OfflineChannels -> {
-                    if (section.row.items.isNotEmpty()) {
-                        val keys = section.row.items.mapIndexed { i, u -> u.login ?: u.id ?: "offline_$i" }
-                        add(HomeRowInfo(listIndex, section.key, keys))
+                    is TvHomeSection.Games -> {
+                        if (section.row.items.isNotEmpty()) {
+                            val hasSeeAll = section.row.seeAllId != 0 || section.row.onSeeAll != null
+                            val keys = section.row.items.mapIndexed { i, g -> g.id ?: g.name ?: "game_$i" } +
+                                if (hasSeeAll) listOf("seeAll") else emptyList()
+                            add(HomeRowInfo(listIndex, section.key, keys))
+                        }
+                    }
+                    is TvHomeSection.OfflineChannels -> {
+                        if (section.row.items.isNotEmpty()) {
+                            val keys = section.row.items.mapIndexed { i, u -> u.login ?: u.id ?: "offline_$i" }
+                            add(HomeRowInfo(listIndex, section.key, keys))
+                        }
                     }
                 }
             }
@@ -718,7 +748,7 @@ fun TvHomeScreen(
                                         }
                                 ) {
                                     StreamRow(
-                                        section.row, previewLogin, previewPlayer, actions, rowFirstCard,
+                                        section.row, previewLogin, previewPlayer, previewReady, actions, rowFirstCard,
                                         startInset = startInset,
                                         endInset = endInset,
                                         state = rowStates.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() },
@@ -1138,10 +1168,11 @@ private fun HeroBanner(
             .height(256.dp)
             .onFocusChanged { heroHasFocus = it.hasFocus }
     ) {
-        val hasWallpaper = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActiveReactive(context)
-        val player = previewPlayer()
-        val heroVideoActive = heroFocused && player != null && previewLogin() != null && previewLogin() == stream.channelLogin
-        val useDirectVideoFade = heroVideoActive && !hasWallpaper
+        val signals = LocalHomeCardSignals.current
+        val hasWallpaper = signals.hasWallpaper
+        val player = if (heroFocused) previewPlayer() else null
+        val heroVideoActive = heroFocused && player != null && previewLogin() == stream.channelLogin
+        val useDirectVideoFade = !hasWallpaper
         val heroEdgeColor = remember(context) {
             Color(
                 com.google.android.material.color.MaterialColors.getColor(
@@ -1849,6 +1880,7 @@ private fun StreamRow(
     row: TvHomeRow<Stream>,
     previewLogin: () -> String?,
     previewPlayer: () -> ExoPlayer?,
+    previewReady: () -> Boolean = { true },
     actions: TvHomeActions,
     firstRequester: FocusRequester?,
     startInset: Dp = 0.dp,
@@ -1893,6 +1925,7 @@ private fun StreamRow(
                     stream = stream,
                     previewLogin = previewLogin,
                     previewPlayer = previewPlayer,
+                    previewReady = previewReady,
                     actions = actions,
                     modifier = Modifier
                         .tvCardHorizontalFade(
@@ -1958,6 +1991,7 @@ private fun MultiStreamRow(
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
         val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val count = actions.cardsPerRow.coerceIn(2, 6)
         val cardWidth = (screenWidth - 24.dp - 16.dp * count) / (count + 0.25f)
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
@@ -1965,12 +1999,6 @@ private fun MultiStreamRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1982,6 +2010,13 @@ private fun MultiStreamRow(
                         item = item,
                         actions = actions,
                         modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
                             .leftEdge(index, actions.openMenu)
                             .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
                             .then(cardModifier(index, itemKey)),
@@ -2235,17 +2270,12 @@ private fun GameRow(
 ) {
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
         LazyRow(
             state = state,
             modifier = Modifier
                 .fillMaxWidth()
-                .tvHorizontalFade(
-                    startWidth = 56.dp,
-                    endWidth = 56.dp,
-                    scrolledStart = { state.canScrollBackward },
-                    scrolledEnd = { state.canScrollForward },
-                )
                 .focusRestorer(),
             contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -2255,7 +2285,17 @@ private fun GameRow(
                 GameCard(
                     game = game,
                     actions = actions,
-                    modifier = Modifier.leftEdge(index, actions.openMenu).then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier).then(cardModifier(index, itemKey))
+                    modifier = Modifier
+                        .tvCardHorizontalFade(
+                            listState = state,
+                            itemIndex = index,
+                            startWidth = 56.dp,
+                            endWidth = 56.dp,
+                            isRtl = isRtl,
+                        )
+                        .leftEdge(index, actions.openMenu)
+                        .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
+                        .then(cardModifier(index, itemKey))
                         .onFocusChanged { if (it.hasFocus) actions.onPictureFocused(game) },
                     onClick = {
                         onCardSelected(index, itemKey)
@@ -2270,7 +2310,19 @@ private fun GameRow(
             if (row.seeAllId != 0 || row.onSeeAll != null) {
                 item(key = "seeAll", contentType = "see_all") {
                     val seeAllIndex = row.items.size
-                    SeeAllCard(width = 116.dp, height = 222.dp, modifier = cardModifier(seeAllIndex, "seeAll")) {
+                    SeeAllCard(
+                        width = 116.dp,
+                        height = 222.dp,
+                        modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = seeAllIndex,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
+                            .then(cardModifier(seeAllIndex, "seeAll")),
+                    ) {
                         onCardSelected(seeAllIndex, "seeAll")
                         row.onSeeAll?.invoke() ?: actions.seeAll(row.seeAllId)
                     }
@@ -2308,17 +2360,12 @@ private fun OfflineChannelRow(
     }
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
             LazyRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -2329,6 +2376,13 @@ private fun OfflineChannelRow(
                         user = user,
                         actions = actions,
                         modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
                             .leftEdge(index, actions.openMenu)
                             .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
                             .then(cardModifier(index, itemKey)),
@@ -2452,17 +2506,12 @@ private fun RecentChannelRow(
 ) {
     Column {
         RowTitle(row.title, row.icon, startPadding = startInset + 12.dp)
+        val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         CompositionLocalProvider(LocalBringIntoViewSpec provides PivotSpec) {
             LazyRow(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvHorizontalFade(
-                        startWidth = 56.dp,
-                        endWidth = 56.dp,
-                        scrolledStart = { state.canScrollBackward },
-                        scrolledEnd = { state.canScrollForward },
-                    )
                     .focusRestorer(),
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -2473,6 +2522,13 @@ private fun RecentChannelRow(
                         item = item,
                         actions = actions,
                         modifier = Modifier
+                            .tvCardHorizontalFade(
+                                listState = state,
+                                itemIndex = index,
+                                startWidth = 56.dp,
+                                endWidth = 56.dp,
+                                isRtl = isRtl,
+                            )
                             .leftEdge(index, actions.openMenu)
                             .then(if (index == 0 && firstRequester != null) Modifier.focusRequester(firstRequester) else Modifier)
                             .then(cardModifier(index, itemKey)),

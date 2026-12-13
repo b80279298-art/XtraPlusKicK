@@ -31,7 +31,9 @@ class TvStreamPreview(
 ) : TvPreviewSource.Previewer {
 
     init {
-        if (!inPlayer) {
+        if (inPlayer) {
+            TvPreviewSource.registerInPlayer(this)
+        } else {
             TvPreviewSource.register(this)
         }
     }
@@ -76,12 +78,22 @@ class TvStreamPreview(
         if (!card.hasFocus()) return
         val thumbnail = card.findViewById<View>(R.id.thumbnail)?.takeIf { it.isShown && it.width > 0 } ?: return
         val owner = recyclerView.findViewTreeLifecycleOwner() ?: return
+        if (!owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
         this.card = card
         playingLogin = login
         loadJob = owner.lifecycleScope.launch {
             val context = recyclerView.context
             val url = TvPreviewSource.getPlaylistUrl(context, login)
-            if (url == null || this@TvStreamPreview.card != card || !card.hasFocus() || (!inPlayer && TvPreviewSource.suspended)) {
+            if (url == null ||
+                this@TvStreamPreview.card != card ||
+                !card.hasFocus() ||
+                !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+                (!inPlayer && TvPreviewSource.suspended)
+            ) {
+                if (this@TvStreamPreview.card == card) {
+                    this@TvStreamPreview.card = null
+                    playingLogin = null
+                }
                 return@launch
             }
             val textureView = TextureView(context).apply {
@@ -129,8 +141,8 @@ class TvStreamPreview(
                         // another preview took the player meanwhile
                         return
                     }
-                    if (!card.hasFocus()) {
-                        // the focus moved away while the preview was loading
+                    if (!card.hasFocus() || !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                        // the focus moved away or app left while the preview was loading
                         stop()
                         return
                     }
@@ -150,7 +162,12 @@ class TvStreamPreview(
                 player = player,
                 channelLogin = login,
                 wantSound = { TvPreviewSource.hasSound(context) },
-                isStillActive = { this@TvStreamPreview.card == card && card.hasFocus() && (inPlayer || !TvPreviewSource.suspended) },
+                isStillActive = {
+                    this@TvStreamPreview.card == card &&
+                        card.hasFocus() &&
+                        owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        (inPlayer || !TvPreviewSource.suspended)
+                },
             )?.let { (guard, cancel) ->
                 adGuardListener = guard
                 adGuardCancel = cancel
@@ -162,14 +179,19 @@ class TvStreamPreview(
         }
     }
 
+    /** Captures the active preview frame right before opening a stream (never called on routine D-pad moves). */
+    fun captureFrame() {
+        textureView?.takeIf { it.alpha > 0.5f }?.let {
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewFrames.capture(playingLogin, it)
+        }
+    }
+
     fun stop() {
         recyclerView.removeCallbacks(startAction)
         pendingCard = null
         pendingLogin = null
         loadJob?.cancel()
         loadJob = null
-        // the last picture of the preview, shown while the stream opens
-        textureView?.takeIf { it.alpha > 0.5f }?.let { com.github.andreyasadchy.xtra.ui.tv.TvPreviewFrames.capture(playingLogin, it) }
         playingLogin = null
         firstFrameListener?.let { player?.removeListener(it) }
         firstFrameListener = null

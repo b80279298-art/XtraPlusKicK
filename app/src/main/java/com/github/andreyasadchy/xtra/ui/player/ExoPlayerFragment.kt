@@ -1081,6 +1081,9 @@ class ExoPlayerFragment : PlayerFragment() {
         playbackService?.releaseNow()
         playbackService?.stopSelf()
         playbackService = null
+        context?.let { ctx ->
+            runCatching { ctx.stopService(Intent(ctx, ExoPlayerService::class.java)) }
+        }
     }
 
     override fun retry(item: String) {

@@ -24,16 +24,16 @@ object TvUi {
 
     /**
      * Returns true on constrained low-RAM TVs / streaming sticks (Android `isLowRamDevice`,
-     * total physical RAM <= 1.75 GiB, or per-app heap class <= 192 MiB) so auxiliary background
+     * total physical RAM <= 1.75 GiB, or per-app heap class <= 128 MiB) so auxiliary background
      * decoders and large image caches are trimmed proactively to prevent LMK kills.
-     * Powerful boxes (Shield TV, Fire TV Cube, etc.) return false and keep full warm-decoder speed.
+     * Powerful boxes (Shield TV, Fire TV Cube, 2GB+ Android TV boxes) return false and keep full warm-decoder speed.
      */
     fun isLowRamDevice(context: Context): Boolean {
         cachedLowRam?.let { return it }
         val low = runCatching {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
                 ?: return@runCatching false
-            if (am.isLowRamDevice || am.memoryClass <= 192) return@runCatching true
+            if (am.isLowRamDevice || am.memoryClass <= 128) return@runCatching true
             val mi = android.app.ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
             mi.totalMem in 1L..1_879_048_192L // <= 1.75 GiB physical RAM
