@@ -69,9 +69,15 @@ object TvPreviewSource {
     }
 
     private val previewers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Previewer, Boolean>())
+    private val inPlayerPreviewers = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Previewer, Boolean>())
 
     fun register(previewer: Previewer) {
         previewers.add(previewer)
+    }
+
+    /** Registers an in-player previewer (e.g. TvStreamSwitcher) so leaving the app always releases it cleanly. */
+    fun registerInPlayer(previewer: Previewer) {
+        inPlayerPreviewers.add(previewer)
     }
 
     /** Releases preview ExoPlayers held by other browsing screens so at most one preview player stays in RAM. */
@@ -89,8 +95,11 @@ object TvPreviewSource {
     }
 
     /** Releases all preview ExoPlayers immediately (e.g. when entering a real player or backgrounding the app). */
-    fun releaseAll() {
+    fun releaseAll(includeInPlayer: Boolean = false) {
         previewers.toList().forEach { it.releasePreview() }
+        if (includeInPlayer) {
+            inPlayerPreviewers.toList().forEach { it.releasePreview() }
+        }
     }
 
     /** True while a player or the multi-stream is on screen: the lists behind it play no preview. */

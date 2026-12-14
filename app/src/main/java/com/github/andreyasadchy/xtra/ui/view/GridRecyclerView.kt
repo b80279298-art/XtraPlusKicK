@@ -191,8 +191,9 @@ class GridRecyclerView : RecyclerView {
             // the rows above and below the screen are laid out ahead, so moving to them never waits for a layout
             override fun calculateExtraLayoutSpace(state: State, extraLayoutSpace: IntArray) {
                 if (isTv) {
-                    extraLayoutSpace[0] = height
-                    extraLayoutSpace[1] = height
+                    val margin = if (TvUi.isLowRamDevice(context)) height / 2 else height
+                    extraLayoutSpace[0] = margin
+                    extraLayoutSpace[1] = margin
                 } else {
                     super.calculateExtraLayoutSpace(state, extraLayoutSpace)
                 }
@@ -363,6 +364,27 @@ class GridRecyclerView : RecyclerView {
     /** Original colors of the texts of the cards, given back when a card no longer takes the color of accent. */
     private val cardTextColors = java.util.WeakHashMap<android.widget.TextView, android.content.res.ColorStateList>()
 
+    private class CachedCardViews(
+        val viewers: android.widget.TextView?,
+        val uptime: android.widget.TextView?,
+        val title: android.widget.TextView?,
+        val username: android.widget.TextView?,
+        val gameName: android.widget.TextView?,
+        val userImage: View?,
+    )
+
+    private fun cachedViewsOf(card: View): CachedCardViews {
+        (card.getTag(R.id.tvCardViewsCache) as? CachedCardViews)?.let { return it }
+        return CachedCardViews(
+            viewers = card.findViewById(R.id.viewers),
+            uptime = card.findViewById(R.id.uptime),
+            title = card.findViewById(R.id.title),
+            username = card.findViewById(R.id.username),
+            gameName = card.findViewById(R.id.gameName),
+            userImage = card.findViewById(R.id.userImage),
+        ).also { card.setTag(R.id.tvCardViewsCache, it) }
+    }
+
     /**
      * TV: the name of the category of each card in the color of accent, like on the home; the name of the streamer
      * when the card shows no category (the lists of a category). Called again when the dynamic ambiance changes color.
@@ -371,17 +393,19 @@ class GridRecyclerView : RecyclerView {
         if (!isTv) {
             return
         }
+        val hasWallpaper = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActive(context)
+        val opacity = if (hasWallpaper) com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardOpacity(context) else -1
         for (i in 0 until childCount) {
-            TvCards.applyWallpaperSurface(getChildAt(i))
+            TvCards.applyWallpaperSurface(getChildAt(i), hasWallpaperOverride = hasWallpaper, opacityOverride = opacity)
         }
         if (com.github.andreyasadchy.xtra.ui.tv.TvAccent.current == null) {
             return
         }
         val accent = com.github.andreyasadchy.xtra.ui.tv.TvAccent.onDark
         for (i in 0 until childCount) {
-            val card = getChildAt(i)
-            val game = card.findViewById<android.widget.TextView>(R.id.gameName)
-            val user = card.findViewById<android.widget.TextView>(R.id.username)
+            val views = cachedViewsOf(getChildAt(i))
+            val game = views.gameName
+            val user = views.username
             if (game == null || user == null) {
                 // a card of a category or of a channel: its name is its title, it keeps its color
                 continue
@@ -411,14 +435,19 @@ class GridRecyclerView : RecyclerView {
     }
 
     private fun scaleCardTexts(card: View) {
-        for (id in intArrayOf(R.id.viewers, R.id.uptime, R.id.title, R.id.username, R.id.gameName)) {
-            val text = card.findViewById<android.widget.TextView>(id) ?: continue
+        if (card.getTag(R.id.tvAppliedTextScale) == cardTextScale) {
+            return
+        }
+        card.setTag(R.id.tvAppliedTextScale, cardTextScale)
+        val views = cachedViewsOf(card)
+        for (text in arrayOf(views.viewers, views.uptime, views.title, views.username, views.gameName)) {
+            if (text == null) continue
             // the size of the layout is kept once, the scale always starts from it
             val base = (text.getTag(R.id.tvBaseTextSize) as? Float) ?: text.textSize.also { text.setTag(R.id.tvBaseTextSize, it) }
             text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, base * cardTextScale)
             text.maxLines = 1
         }
-        card.findViewById<View>(R.id.userImage)?.let { image ->
+        views.userImage?.let { image ->
             val base = (image.getTag(R.id.tvBaseTextSize) as? Int) ?: image.layoutParams.width.also { image.setTag(R.id.tvBaseTextSize, it) }
             val size = (base * cardTextScale).toInt()
             if (image.layoutParams.width != size) {
@@ -465,6 +494,7 @@ class GridRecyclerView : RecyclerView {
                         target.isPressed = false
                         cancelPress()
                         if (!wasLongPressed && pressed == card) {
+                            preview?.captureFrame()
                             target.performClick()
                         }
                     }

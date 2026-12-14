@@ -58,10 +58,25 @@ object TvStreamSwitcher {
 
     /** Puts a newer list in the row while it is shown, null when it is not shown. */
     private var updater: ((List<Stream>) -> Unit)? = null
+    private var activeDialog: ComponentDialog? = null
+    private var activePreview: TvStreamPreview? = null
 
     /** The list of the other streams was loaded again: the row shown follows it, the focus stays on the same streamer. */
     fun update(streams: List<Stream>) {
         updater?.invoke(streams)
+    }
+
+    /** Safely releases any active switcher preview and dismisses the switcher dialog (e.g. on MainActivity.onStop). */
+    fun dismissActive(activity: android.app.Activity? = null) {
+        val preview = activePreview
+        activePreview = null
+        preview?.release()
+        val dialog = activeDialog
+        activeDialog = null
+        updater = null
+        if (dialog != null && dialog.isShowing && (activity == null || !activity.isDestroyed)) {
+            runCatching { dialog.dismiss() }
+        }
     }
 
     /**
@@ -1166,12 +1181,21 @@ object TvStreamSwitcher {
                 recyclerView.post { recyclerView.layoutManager?.findViewByPosition(index)?.requestFocus() }
             }
         }
+        dismissActive(activity)
         if (selection == null) {
             updater = update
         }
+        activeDialog = dialog
+        activePreview = preview
         dialog.setOnDismissListener {
             if (updater === update) {
                 updater = null
+            }
+            if (activeDialog === dialog) {
+                activeDialog = null
+            }
+            if (activePreview === preview) {
+                activePreview = null
             }
             preview?.release()
             preloadJob?.cancel()

@@ -1,13 +1,17 @@
-# XtraPlus 1.4.20
+# XtraPlus 1.4.21
 
-### Improvements
-- **Stronger & Faster Ad Blocking (Classic Swap & Swap+)**:
-  - Significantly reduced pre-roll ads and improved overall ad-blocking reliability on both **Classic Swap** and **Swap+**, while keeping full stream quality (up to 1440p) untouched outside of ad breaks on Classic Swap.
-  - Faster switching when an ad starts, with smarter session memory so the following ad breaks recover even quicker.
-  - Added an automatic built-in **proxy fallback** during ad breaks on both **Classic Swap** and **Swap+** if standard backups aren't enough — works automatically even without enabling proxy mode in settings, is never used outside of ads, and keeps seamless, cut-free transitions on Swap+.
-- **Faster, Cleaner Live Previews on Android TV**:
-  - Live video previews on the Home screen and in PiP now start much faster and avoid ads far more reliably.
+### Fixes & Improvements
+- **Fixed Background Audio on Exit (Android TV)**:
+  - Fixed an issue where audio from a live stream, VOD, or in-player preview could keep playing after returning to the Android TV home screen even when background audio on leave was set to *Never*.
+- **Fixed Stream Language Flags (Mobile & TV)**:
+  - Fixed incorrect flags shown on the optional stream language badge (such as English, Portuguese, Nordic countries, Czech, Korean, Greek, Turkish, and more).
+- **Smoother Android TV Navigation & Previews**:
+  - Improved overall smoothness when browsing the Home screen, Followed channels, and grids, especially while live previews are active and on lower-end TV boxes.
+- **Fire TV Twitch Page Login**:
+  - Improved compatibility and stability of the Twitch login page on Fire TV devices (including Fire TV Stick 4K Max 2nd Gen).
+- **Better Mobile Player Button Visibility**:
+  - Added a subtle dark circular backdrop behind the center Play/Pause, Rewind, and Fast-Forward buttons on Mobile so they stay clearly visible even over bright or white scenes.
 
 ### Install
-- **Direct APK**: Download the 1.4.20 APK below and install it over the previous version — your settings and account are kept.
+- **Direct APK**: Download the 1.4.21 APK below and install it over the previous version — your settings and account are kept.
 - **Android TV / Fire TV (Downloader app)**: Enter code **`8750269`** (or `aftv.news/8750269`) to always download the latest release automatically.
