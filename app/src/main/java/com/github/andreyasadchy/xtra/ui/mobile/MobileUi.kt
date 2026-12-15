@@ -324,6 +324,23 @@ object MobileUi {
      * - 3+ columns: hides avatar & overflow button so title/streamer get 100% width, keeps only
      *   a single micro-pill on the thumbnail so the video preview always stays clearly visible.
      */
+    internal enum class MobileCardDensity {
+        FULL,
+        COMPACT,
+        ULTRA_COMPACT,
+    }
+
+    internal fun resolveMobileCardDensity(screenWidthDp: Int, cols: Int): MobileCardDensity {
+        val safeCols = cols.coerceAtLeast(1)
+        if (safeCols == 1) return MobileCardDensity.FULL
+        val cardWidthDp = screenWidthDp / safeCols
+        return when {
+            cardWidthDp >= 280 -> MobileCardDensity.FULL
+            cardWidthDp >= 170 -> MobileCardDensity.COMPACT
+            else -> MobileCardDensity.ULTRA_COMPACT
+        }
+    }
+
     fun applyResponsiveMediaCardDensity(
         cardRoot: View,
         userImage: ImageView?,
@@ -347,13 +364,17 @@ object MobileUi {
             context.prefs().getString(com.github.andreyasadchy.xtra.util.C.LANDSCAPE_COLUMN_COUNT, "2")?.toIntOrNull() ?: 2
         }
         val d = context.resources.displayMetrics.density
+        val screenWidthDp = context.resources.configuration.screenWidthDp.takeIf { it > 0 }
+            ?: (context.resources.displayMetrics.widthPixels / d).toInt()
+        val density = resolveMobileCardDensity(screenWidthDp, cols)
+        val isMultiColFull = density == MobileCardDensity.FULL && cols >= 2
 
         // 1. Card outer margins
         (cardRoot.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-            val m = when {
-                cols >= 3 -> (3 * d).toInt()
-                cols == 2 -> (5 * d).toInt()
-                else -> (8 * d).toInt()
+            val m = when (density) {
+                MobileCardDensity.ULTRA_COMPACT -> (3 * d).toInt()
+                MobileCardDensity.COMPACT -> (5 * d).toInt()
+                MobileCardDensity.FULL -> if (isMultiColFull) (6 * d).toInt() else (8 * d).toInt()
             }
             if (lp.leftMargin != m || lp.topMargin != m) {
                 lp.setMargins(m, m, m, m)
@@ -361,14 +382,27 @@ object MobileUi {
             }
         }
 
-        // 2. Avatar sizing (hide in 3+ columns so text takes 100% width; compact 30dp in 2 columns)
+        // 2. Avatar sizing: hide only on truly narrow cards (< 170dp, e.g. 3-col phone portrait);
+        // keep avatars visible on tablets (including 3-col landscape) and 2-col phones.
         if (userImage != null) {
-            if (cols >= 3) {
+            if (density == MobileCardDensity.ULTRA_COMPACT) {
                 userImage.visibility = View.GONE
             } else if (userImage.visibility == View.VISIBLE) {
-                val avatarPx = if (cols == 2) (30 * d).toInt() else (50 * d).toInt()
-                val marginStart = if (cols == 2) (8 * d).toInt() else (12 * d).toInt()
-                val marginVert = if (cols == 2) (8 * d).toInt() else (12 * d).toInt()
+                val avatarPx = when {
+                    density == MobileCardDensity.COMPACT -> (30 * d).toInt()
+                    isMultiColFull -> (38 * d).toInt()
+                    else -> (50 * d).toInt()
+                }
+                val marginStart = when {
+                    density == MobileCardDensity.COMPACT -> (8 * d).toInt()
+                    isMultiColFull -> (10 * d).toInt()
+                    else -> (12 * d).toInt()
+                }
+                val marginVert = when {
+                    density == MobileCardDensity.COMPACT -> (8 * d).toInt()
+                    isMultiColFull -> (10 * d).toInt()
+                    else -> (12 * d).toInt()
+                }
                 (userImage.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
                     if (lp.width != avatarPx || lp.height != avatarPx || lp.marginStart != marginStart) {
                         lp.width = avatarPx
@@ -382,22 +416,24 @@ object MobileUi {
             }
         }
 
-        // 3. Overflow button on VOD/Clip cards (hide in 3+ columns; long-press opens full action sheet)
+        // 3. Overflow button on VOD/Clip cards (hide only on narrow cards; long-press opens full action sheet)
         if (optionsButton != null) {
-            optionsButton.visibility = if (cols >= 3) View.GONE else View.VISIBLE
+            optionsButton.visibility = if (density == MobileCardDensity.ULTRA_COMPACT) View.GONE else View.VISIBLE
         }
 
         // 4. Text container margins & typography
         val textParent = title?.parent as? View
         (textParent?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
             val hMargin = when {
-                cols >= 3 -> (6 * d).toInt()
-                cols == 2 -> (8 * d).toInt()
+                density == MobileCardDensity.ULTRA_COMPACT -> (6 * d).toInt()
+                density == MobileCardDensity.COMPACT -> (8 * d).toInt()
+                isMultiColFull -> (10 * d).toInt()
                 else -> (12 * d).toInt()
             }
             val vMargin = when {
-                cols >= 3 -> (6 * d).toInt()
-                cols == 2 -> (8 * d).toInt()
+                density == MobileCardDensity.ULTRA_COMPACT -> (6 * d).toInt()
+                density == MobileCardDensity.COMPACT -> (8 * d).toInt()
+                isMultiColFull -> (9 * d).toInt()
                 else -> (10 * d).toInt()
             }
             val vBottomMargin = vMargin + (3 * d).toInt()
@@ -412,38 +448,43 @@ object MobileUi {
         title?.setTextSize(
             android.util.TypedValue.COMPLEX_UNIT_SP,
             when {
-                cols >= 3 -> 11.5f
-                cols == 2 -> 13f
+                density == MobileCardDensity.ULTRA_COMPACT -> 11.5f
+                density == MobileCardDensity.COMPACT -> 13f
+                isMultiColFull -> 14f
                 else -> 15.5f
             }
         )
         val subSize = when {
-            cols >= 3 -> 10.5f
-            cols == 2 -> 11.5f
+            density == MobileCardDensity.ULTRA_COMPACT -> 10.5f
+            density == MobileCardDensity.COMPACT -> 11.5f
+            isMultiColFull -> 12.5f
             else -> 13.5f
         }
         username?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, subSize)
         gameName?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, subSize)
 
-        // 5. Thumbnail badges: slimmer in 2 columns; hide secondary badges in 3+ columns so thumbnail stays clear
+        // 5. Thumbnail badges: slimmer on compact cards; hide secondary badges only on truly narrow cards
         val badgeTextSp = when {
-            cols >= 3 -> 9f
-            cols == 2 -> 10f
+            density == MobileCardDensity.ULTRA_COMPACT -> 9f
+            density == MobileCardDensity.COMPACT -> 10f
+            isMultiColFull -> 10.5f
             else -> 11.5f
         }
         val badgeHPad = when {
-            cols >= 3 -> (4 * d).toInt()
-            cols == 2 -> (5 * d).toInt()
+            density == MobileCardDensity.ULTRA_COMPACT -> (4 * d).toInt()
+            density == MobileCardDensity.COMPACT -> (5 * d).toInt()
+            isMultiColFull -> (6 * d).toInt()
             else -> (7 * d).toInt()
         }
         val badgeVPad = when {
-            cols >= 3 -> (1 * d).toInt()
-            cols == 2 -> (1.5f * d).toInt()
+            density == MobileCardDensity.ULTRA_COMPACT -> (1 * d).toInt()
+            density == MobileCardDensity.COMPACT -> (1.5f * d).toInt()
             else -> (2 * d).toInt()
         }
         val badgeMargin = when {
-            cols >= 3 -> (3 * d).toInt()
-            cols == 2 -> (5 * d).toInt()
+            density == MobileCardDensity.ULTRA_COMPACT -> (3 * d).toInt()
+            density == MobileCardDensity.COMPACT -> (5 * d).toInt()
+            isMultiColFull -> (6 * d).toInt()
             else -> (8 * d).toInt()
         }
 
@@ -463,14 +504,14 @@ object MobileUi {
         primaryBadges.forEach { styleBadge(it) }
         secondaryBadges.forEach { tv ->
             if (tv != null) {
-                if (cols >= 3) {
+                if (density == MobileCardDensity.ULTRA_COMPACT) {
                     tv.visibility = View.GONE
                 } else {
                     styleBadge(tv)
                 }
             }
         }
-        if (cols >= 2) {
+        if (density != MobileCardDensity.FULL) {
             compactHiddenBadges.forEach { it?.visibility = View.GONE }
         }
     }

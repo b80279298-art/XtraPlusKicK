@@ -246,4 +246,28 @@ class Release1422AdblockTest {
         assertTrue(TvProxyStatus.isFailed("dead.proxy.dev", nowMs = t0 + 5 * 60_000L))
         assertFalse(TvProxyStatus.isFailed("dead.proxy.dev", nowMs = t0 + 10 * 60_000L + 1L))
     }
+
+    // -------------------------------------------------------------------------
+    // 5. Tablet landscape vs narrow phone media card density
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun mobileCardDensity_keepsProfilePictureAndBadgesOnTabletLandscape() {
+        val full = com.github.andreyasadchy.xtra.ui.mobile.MobileUi.MobileCardDensity.FULL
+        val compact = com.github.andreyasadchy.xtra.ui.mobile.MobileUi.MobileCardDensity.COMPACT
+        val ultra = com.github.andreyasadchy.xtra.ui.mobile.MobileUi.MobileCardDensity.ULTRA_COMPACT
+
+        // Tablet landscape (default 3 cols on 1000-1280dp screen -> 333-426dp per card) -> FULL (profile pic + badges shown!)
+        assertEquals(full, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(1024, 3))
+        assertEquals(full, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(1200, 3))
+        // Tablet landscape 4 cols (256dp per card) -> COMPACT (profile pic still shown!)
+        assertEquals(compact, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(1024, 4))
+        // Tablet portrait (default 2 cols on 768dp screen -> 384dp per card) -> FULL
+        assertEquals(full, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(768, 2))
+
+        // Phone portrait (390dp): 1 col -> FULL, 2 cols -> COMPACT, 3 cols -> ULTRA_COMPACT (unchanged)
+        assertEquals(full, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(390, 1))
+        assertEquals(compact, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(390, 2))
+        assertEquals(ultra, com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(390, 3))
+    }
 }
