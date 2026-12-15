@@ -259,7 +259,11 @@ class StreamsAdapter(
                             context.prefs().getString(C.LANDSCAPE_COLUMN_COUNT, "2")?.toIntOrNull() ?: 2
                         }
                     } else 1
-                    val compactMobileGrid = !isTv && mobileCols >= 2
+                    val screenWidthDp = context.resources.configuration.screenWidthDp.takeIf { it > 0 }
+                        ?: (context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density).toInt()
+                    val compactMobileGrid = !isTv &&
+                        com.github.andreyasadchy.xtra.ui.mobile.MobileUi.resolveMobileCardDensity(screenWidthDp, mobileCols) !=
+                            com.github.andreyasadchy.xtra.ui.mobile.MobileUi.MobileCardDensity.FULL
                     if (item.viewerCount != null) {
                         viewers.visibility = View.VISIBLE
                         val count = item.viewerCount ?: 0
@@ -323,8 +327,6 @@ class StreamsAdapter(
                         languageBadge.visibility = View.GONE
                         languageBadge.setCompoundDrawablesRelative(null, null, null, null)
                     }
-                    val screenWidthDp = context.resources.configuration.screenWidthDp.takeIf { it > 0 }
-                        ?: (context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density).toInt()
                     val cardWidthDp = screenWidthDp / mobileCols.coerceAtLeast(1)
                     val maxMobileTags = if (isTv) Int.MAX_VALUE else maxMobileTagsForCardWidthDp(cardWidthDp)
                     if (maxMobileTags > 0 && !item.tags.isNullOrEmpty() && context.prefs().getBoolean(C.UI_TAGS, true)) {

@@ -129,7 +129,6 @@ internal object MobilePlayerSheets {
     ) {
         TvExperimentalAdblock.normalizePrefs(context)
         val swapBefore = TvExperimentalAdblock.isSwapAdblockEnabled(context)
-        val swapPlusBefore = TvExperimentalAdblock.isSwapPlusEnabled(context)
         val expBefore = TvExperimentalAdblock.isExperimentalEnabled(context)
         val useCustomBefore = context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
         val useStreamBefore = context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
@@ -139,7 +138,6 @@ internal object MobilePlayerSheets {
             onDismiss = {
                 TvExperimentalAdblock.normalizePrefs(context)
                 val changed = TvExperimentalAdblock.isSwapAdblockEnabled(context) != swapBefore ||
-                    TvExperimentalAdblock.isSwapPlusEnabled(context) != swapPlusBefore ||
                     TvExperimentalAdblock.isExperimentalEnabled(context) != expBefore ||
                     context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false) != useCustomBefore ||
                     context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false) != useStreamBefore
@@ -147,19 +145,16 @@ internal object MobilePlayerSheets {
             },
         ) { dismiss ->
             var expAdblock by remember { mutableStateOf(TvExperimentalAdblock.isExperimentalEnabled(context)) }
-            var swapPlus by remember { mutableStateOf(TvExperimentalAdblock.isSwapPlusEnabled(context)) }
-            var useCustom by remember { mutableStateOf(!expAdblock && !swapPlus && context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)) }
-            var useStream by remember { mutableStateOf(!expAdblock && !swapPlus && context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)) }
+            var useCustom by remember { mutableStateOf(!expAdblock && context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)) }
+            var useStream by remember { mutableStateOf(!expAdblock && context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)) }
             var swapAdblock by remember { mutableStateOf(TvExperimentalAdblock.isSwapAdblockEnabled(context)) }
 
-            val anyProxyOn = !expAdblock && !swapPlus && (useCustom || useStream)
-            val swapIsFallback = !anyProxyOn && (swapPlus || expAdblock)
-            val swapPlusIsFallback = !anyProxyOn && expAdblock && swapPlus
+            val anyProxyOn = !expAdblock && (useCustom || useStream)
+            val swapIsFallback = !anyProxyOn && expAdblock
 
             fun syncStates() {
                 TvExperimentalAdblock.normalizePrefs(context)
                 expAdblock = TvExperimentalAdblock.isExperimentalEnabled(context)
-                swapPlus = TvExperimentalAdblock.isSwapPlusEnabled(context)
                 useCustom = context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
                 useStream = context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
                 swapAdblock = TvExperimentalAdblock.isSwapAdblockEnabled(context)
@@ -198,27 +193,6 @@ internal object MobilePlayerSheets {
                             context.prefs().edit { putBoolean(C.PLAYER_ADBLOCK, next) }
                             syncStates()
                         }
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-
-                // Adblock (Swap+)
-                ToggleCardRow(
-                    title = context.getString(R.string.tv_adblock_swap_plus_title),
-                    subtitle = context.getString(R.string.mobile_adblock_swap_plus_desc),
-                    checked = swapPlus,
-                    badge = if (swapPlusIsFallback) context.getString(R.string.tv_adblock_fallback_badge) else null,
-                    showSwitch = true,
-                    onToggle = { next ->
-                        context.prefs().edit {
-                            putBoolean(C.TV_ADBLOCK_SWAP_PLUS, next)
-                            if (next) {
-                                putBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
-                                putBoolean(C.PLAYER_USE_STREAM_PROXY, false)
-                                putBoolean(C.PLAYER_ADBLOCK, true)
-                            }
-                        }
-                        syncStates()
                     },
                 )
                 Spacer(Modifier.height(8.dp))
@@ -264,7 +238,6 @@ internal object MobilePlayerSheets {
                             putBoolean(C.PLAYER_USE_CUSTOM_PROXY, next)
                             if (next) {
                                 putBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-                                putBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
                             }
                         }
                         syncStates()
@@ -289,7 +262,6 @@ internal object MobilePlayerSheets {
                             putBoolean(C.PLAYER_USE_STREAM_PROXY, next)
                             if (next) {
                                 putBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-                                putBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
                             }
                         }
                         syncStates()

@@ -46,8 +46,9 @@ object TvProxyStatus {
     }
 
     private const val FAILED_KEEP_MS = 10 * 60_000L
+    internal const val TRANSIENT_FAILED_KEEP_MS = 45_000L
 
-    private val failed = HashMap<String, Long>()
+    private val failedUntil = HashMap<String, Long>()
 
     /**
      * Player: whether a custom proxy can be reached at all (its "/ping" answers, whatever it says). Only no answer (no
@@ -67,13 +68,38 @@ object TvProxyStatus {
         }
     }
 
-    /** Player: a custom proxy offline or failing, not tried again for 10 minutes. */
-    fun markFailed(host: String) {
-        synchronized(failed) { failed[host] = System.currentTimeMillis() }
+    /** Player: a custom proxy offline or returning hard HTTP errors, skipped for 10 minutes. */
+    fun markFailed(host: String, nowMs: Long = System.currentTimeMillis()) {
+        synchronized(failedUntil) { failedUntil[host] = nowMs + FAILED_KEEP_MS }
     }
 
-    fun isFailed(host: String): Boolean = synchronized(failed) {
-        failed[host]?.let { System.currentTimeMillis() - it < FAILED_KEEP_MS } == true
+    /** Player: a slow or timed-out fallback proxy, skipped briefly (45 s) instead of a 10-minute ban. */
+    fun markTransientFailed(
+        host: String,
+        cooldownMs: Long = TRANSIENT_FAILED_KEEP_MS,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val expiry = nowMs + cooldownMs
+        synchronized(failedUntil) {
+            val existing = failedUntil[host] ?: 0L
+            if (expiry > existing) {
+                failedUntil[host] = expiry
+            }
+        }
+    }
+
+    fun isFailed(host: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(failedUntil) {
+        val until = failedUntil[host] ?: return false
+        if (nowMs < until) {
+            true
+        } else {
+            failedUntil.remove(host)
+            false
+        }
+    }
+
+    internal fun clearFailedForTest() {
+        synchronized(failedUntil) { failedUntil.clear() }
     }
 
     /**

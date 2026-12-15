@@ -5501,11 +5501,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private fun updateTvProxyIcon() {
         val context = context ?: return
         val expOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(context)
-        val swapPlusOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(context)
-        val customOn = !expOn && !swapPlusOn && context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
-        val streamProxyOn = !expOn && !swapPlusOn && context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
+        val customOn = !expOn && context.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
+        val streamProxyOn = !expOn && context.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
         _binding?.playerControls?.tvProxy?.apply {
-            setImageResource(if (expOn || swapPlusOn || customOn || streamProxyOn) R.drawable.tv_ic_proxy_on else R.drawable.tv_ic_proxy)
+            setImageResource(if (expOn || customOn || streamProxyOn) R.drawable.tv_ic_proxy_on else R.drawable.tv_ic_proxy)
             alpha = 1f
         }
     }
@@ -5521,7 +5520,6 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 return@launch
             }
             val swapBefore = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapAdblockEnabled(activity)
-            val swapPlusBefore = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(activity)
             val expBefore = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(activity)
             val useBefore = activity.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
             val useStreamBefore = activity.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
@@ -5564,12 +5562,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     activity.lifecycleScope.launch {
                         repository.updateCustomProxies(changed)
                         val swapNow = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapAdblockEnabled(activity)
-                        val swapPlusNow = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(activity)
                         val expNow = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(activity)
                         val useNow = activity.prefs().getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
                         val useStreamNow = activity.prefs().getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
                         val modeNow = activity.prefs().getString(C.PLAYER_CUSTOM_PROXY_MODE, "0")
-                        if (swapNow != swapBefore || swapPlusNow != swapPlusBefore || expNow != expBefore ||
+                        if (swapNow != swapBefore || expNow != expBefore ||
                             useNow || useNow != useBefore || useStreamNow || useStreamNow != useStreamBefore ||
                             streamListChanged || modeNow != modeBefore
                         ) {
