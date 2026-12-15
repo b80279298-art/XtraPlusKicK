@@ -2391,10 +2391,9 @@ class TvSettingsFragment : Fragment() {
 
         val prefs = context.prefs()
         val expOn = prefs.getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-        val swapPlusOn = prefs.getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
         val customProxyOn = prefs.getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
         val streamProxyOn = prefs.getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
-        val anyProxyOn = !expOn && !swapPlusOn && (customProxyOn || streamProxyOn)
+        val anyProxyOn = !expOn && (customProxyOn || streamProxyOn)
 
         var enabled = raw.isEnabled
         var disabledHint: (() -> String)? = null
@@ -2410,16 +2409,12 @@ class TvSettingsFragment : Fragment() {
                     context.getString(if (expOn) R.string.tv_adblock_swap_locked_exp_hint else R.string.tv_adblock_swap_locked_hint)
                 }
             }
-            C.TV_ADBLOCK_SWAP_PLUS -> {
-                enabled = !anyProxyOn
-                disabledHint = { context.getString(R.string.tv_adblock_exp_disabled_by_proxy) }
-            }
             C.TV_EXPERIMENTAL_ADBLOCK -> {
                 enabled = !anyProxyOn
                 disabledHint = { context.getString(R.string.tv_adblock_exp_disabled_by_proxy) }
             }
             "custom_proxy_settings", C.PLAYER_USE_STREAM_PROXY, "stream_proxy_settings" -> {
-                enabled = !expOn && !swapPlusOn
+                enabled = !expOn
                 disabledHint = { context.getString(R.string.tv_adblock_exp_proxies_disabled) }
             }
             in BufferPresets.MANUAL_KEYS -> {
@@ -2441,18 +2436,15 @@ class TvSettingsFragment : Fragment() {
             is RawKind.Toggle -> {
                 val checked = when (key) {
                     C.PLAYER_ADBLOCK -> if (!anyProxyOn) true else prefs.getBoolean(C.PLAYER_ADBLOCK, true)
-                    C.TV_ADBLOCK_SWAP_PLUS -> swapPlusOn
                     C.TV_EXPERIMENTAL_ADBLOCK -> expOn
-                    C.PLAYER_USE_STREAM_PROXY -> !expOn && !swapPlusOn && streamProxyOn
+                    C.PLAYER_USE_STREAM_PROXY -> !expOn && streamProxyOn
                     else -> if (key.isNotBlank() && prefs.contains(key)) prefs.getBoolean(key, rk.defaultChecked) else rk.defaultChecked
                 }
                 if (key == C.PLAYER_ADBLOCK) {
                     summary = context.getString(R.string.tv_adblock_summary_1440p)
-                    if (!anyProxyOn && (swapPlusOn || expOn)) {
+                    if (!anyProxyOn && expOn) {
                         valueBadge = context.getString(R.string.tv_adblock_fallback_badge)
                     }
-                } else if (key == C.TV_ADBLOCK_SWAP_PLUS && !anyProxyOn && expOn && swapPlusOn) {
-                    valueBadge = context.getString(R.string.tv_adblock_fallback_badge)
                 }
                 Kind.Toggle(checked)
             }
@@ -2686,15 +2678,6 @@ class TvSettingsFragment : Fragment() {
             is Kind.Toggle -> {
                 val next = !kind.checked
                 when (key) {
-                    C.TV_ADBLOCK_SWAP_PLUS -> {
-                        if (next && TvExperimentalAdblock.isAnyProxyEnabled(context)) {
-                            com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(context, R.string.tv_adblock_exp_disabled_by_proxy, Toast.LENGTH_LONG).show()
-                            return
-                        }
-                        context.prefs().edit { putBoolean(C.TV_ADBLOCK_SWAP_PLUS, next) }
-                        TvExperimentalAdblock.normalizePrefs(context)
-                        (activity as? MainActivity)?.onTvAdblockOrProxyChanged()
-                    }
                     C.TV_EXPERIMENTAL_ADBLOCK -> {
                         if (next && TvExperimentalAdblock.isAnyProxyEnabled(context)) {
                             com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(context, R.string.tv_adblock_exp_disabled_by_proxy, Toast.LENGTH_LONG).show()
@@ -2705,9 +2688,7 @@ class TvSettingsFragment : Fragment() {
                         (activity as? MainActivity)?.onTvAdblockOrProxyChanged()
                     }
                     C.PLAYER_USE_STREAM_PROXY -> {
-                        if (next && (context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false) ||
-                                context.prefs().getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false))
-                        ) {
+                        if (next && context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)) {
                             com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(context, R.string.tv_adblock_exp_proxies_disabled, Toast.LENGTH_LONG).show()
                             return
                         }
@@ -3001,9 +2982,7 @@ class TvSettingsFragment : Fragment() {
                 focusRightTrigger.intValue++
             }
             "stream_proxy_settings" -> {
-                if (context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false) ||
-                    context.prefs().getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
-                ) {
+                if (context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)) {
                     com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(context, R.string.tv_adblock_exp_proxies_disabled, Toast.LENGTH_LONG).show()
                     return
                 }
@@ -3014,9 +2993,7 @@ class TvSettingsFragment : Fragment() {
                 focusRightTrigger.intValue++
             }
             "custom_proxy_settings" -> {
-                if (context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false) ||
-                    context.prefs().getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
-                ) {
+                if (context.prefs().getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)) {
                     com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(context, R.string.tv_adblock_exp_proxies_disabled, Toast.LENGTH_LONG).show()
                     return
                 }

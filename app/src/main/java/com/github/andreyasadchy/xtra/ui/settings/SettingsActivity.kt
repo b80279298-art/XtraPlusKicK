@@ -1074,7 +1074,6 @@ class SettingsActivity : AppCompatActivity() {
                         putBoolean(C.PLAYER_USE_CUSTOM_PROXY, enabled)
                         if (enabled) {
                             putBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-                            putBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
                         }
                     }
                     updateMobileRootSummaries()
@@ -1086,7 +1085,6 @@ class SettingsActivity : AppCompatActivity() {
                         putBoolean(C.PLAYER_USE_STREAM_PROXY, enabled)
                         if (enabled) {
                             putBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-                            putBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
                         }
                     }
                     updateMobileRootSummaries()
@@ -1318,12 +1316,10 @@ class SettingsActivity : AppCompatActivity() {
             if (TvUi.isTv(ctx)) return
             com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.normalizePrefs(ctx)
             val expOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(ctx)
-            val swapPlusOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(ctx)
             val swapOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapAdblockEnabled(ctx)
             val anyProxy = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isAnyProxyEnabled(ctx)
             findPreference<Preference>("adblock_settings")?.summary = when {
                 expOn -> getString(R.string.tv_adblock_exp_title)
-                swapPlusOn -> getString(R.string.tv_adblock_swap_plus_title)
                 anyProxy -> getString(R.string.disabled_setting)
                 swapOn -> getString(R.string.tv_adblock_swap_title)
                 else -> getString(R.string.disabled_setting)
@@ -2736,16 +2732,14 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 val ctx = requireContext()
                 val swapPref = findPreference<SwitchPreferenceCompat>(C.PLAYER_ADBLOCK)
-                val swapPlusPref = findPreference<SwitchPreferenceCompat>(C.TV_ADBLOCK_SWAP_PLUS)
                 val vodPref = findPreference<SwitchPreferenceCompat>(C.TV_EXPERIMENTAL_ADBLOCK)
                 val useVideoSwap = findPreference<SwitchPreferenceCompat>(C.PLAYER_USE_VIDEO_SWAP)
 
                 fun refreshMobileAdblockState() {
                     com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.normalizePrefs(ctx)
                     val expOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(ctx)
-                    val swapPlusOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(ctx)
                     val swapOn = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapAdblockEnabled(ctx)
-                    val swapIsFallback = swapPlusOn || expOn
+                    val swapIsFallback = expOn
 
                     swapPref?.apply {
                         isChecked = swapOn
@@ -2754,14 +2748,6 @@ class SettingsActivity : AppCompatActivity() {
                             "${getString(R.string.tv_adblock_fallback_badge)} · ${getString(R.string.tv_adblock_summary_1440p)}"
                         } else {
                             getString(R.string.tv_adblock_summary_1440p)
-                        }
-                    }
-                    swapPlusPref?.apply {
-                        isChecked = swapPlusOn
-                        summary = if (expOn && swapPlusOn) {
-                            "${getString(R.string.tv_adblock_fallback_badge)} · ${getString(R.string.mobile_adblock_swap_plus_summary)}"
-                        } else {
-                            getString(R.string.mobile_adblock_swap_plus_summary)
                         }
                     }
                     vodPref?.apply {
@@ -2774,19 +2760,6 @@ class SettingsActivity : AppCompatActivity() {
 
                 swapPref?.setOnPreferenceChangeListener { _, newValue ->
                     ctx.prefs().edit { putBoolean(C.PLAYER_ADBLOCK, newValue as Boolean) }
-                    refreshMobileAdblockState()
-                    true
-                }
-                swapPlusPref?.setOnPreferenceChangeListener { _, newValue ->
-                    val enabled = newValue as Boolean
-                    ctx.prefs().edit {
-                        putBoolean(C.TV_ADBLOCK_SWAP_PLUS, enabled)
-                        if (enabled) {
-                            putBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
-                            putBoolean(C.PLAYER_USE_STREAM_PROXY, false)
-                            putBoolean(C.PLAYER_ADBLOCK, true)
-                        }
-                    }
                     refreshMobileAdblockState()
                     true
                 }

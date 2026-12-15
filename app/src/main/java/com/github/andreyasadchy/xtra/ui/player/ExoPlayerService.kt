@@ -1622,6 +1622,7 @@ class ExoPlayerService : BasePlaybackService() {
                     liveRecoveryAttempt = 0
                     liveRecoveryJob?.cancel()
                     liveRecoveryJob = null
+                    TvExperimentalAdblock.normalizePrefs(this@ExoPlayerService)
                     started = true
                     serviceListener?.started()
                     if (!qualities.isNullOrEmpty()) {
@@ -3255,9 +3256,9 @@ class ExoPlayerService : BasePlaybackService() {
                     ?: qualities?.firstOrNull { !it.url.isNullOrBlank() && it.name != VideoQuality.AUDIO_ONLY_QUALITY }?.url
             } else if (!proxy && login != null) {
                 val proxyTimeoutMs = (prefs().getString(C.PROXY_TIMEOUT, "3000")?.toLongOrNull() ?: 3_000L).coerceIn(1_000L, 15_000L)
-                val statelessDirectClient = buildStatelessSwapHttpClient(timeoutMs = 3_500L)
+                val statelessDirectClient = buildStatelessSwapHttpClient(timeoutMs = 3_000L)
                 val userProxyClient = buildStatelessSwapHttpClient(timeoutMs = proxyTimeoutMs)
-                val lastResortProxyClient = buildStatelessSwapHttpClient(timeoutMs = 2_800L)
+                val lastResortProxyClient = buildStatelessSwapHttpClient(timeoutMs = 5_000L)
                 val configuredCodecs = prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
                 val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
                 val candidates = buildCurrentClassicSwapCandidates(login)
@@ -3317,7 +3318,7 @@ class ExoPlayerService : BasePlaybackService() {
                     if (masterUrl.isNullOrBlank()) {
                         android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: token/url unavailable")
                         if (cand.isProxy) {
-                            cand.proxyHost?.let { TvProxyStatus.markFailed(it) }
+                            cand.proxyHost?.let { TvProxyStatus.markTransientFailed(it) }
                         }
                         return@probeCandidates null
                     }
@@ -3330,7 +3331,7 @@ class ExoPlayerService : BasePlaybackService() {
                         android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: master failed (http=$masterStatus)")
                         if (cand.isProxy) {
                             cand.proxyHost?.let { host ->
-                                if (masterStatus == 403) geoBlockedProxiesForChannel.add(host) else TvProxyStatus.markFailed(host)
+                                recordFallbackProxyFailure(host, masterStatus, geoBlockedProxiesForChannel)
                             }
                         }
                         return@probeCandidates null
@@ -3341,7 +3342,7 @@ class ExoPlayerService : BasePlaybackService() {
                     if (variantUrl.isNullOrBlank()) {
                         android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: no playable variant")
                         if (cand.isProxy) {
-                            cand.proxyHost?.let { TvProxyStatus.markFailed(it) }
+                            cand.proxyHost?.let { TvProxyStatus.markTransientFailed(it) }
                         }
                         return@probeCandidates null
                     }
@@ -3359,7 +3360,7 @@ class ExoPlayerService : BasePlaybackService() {
                         android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: media failed (http=$mediaStatus)")
                         if (cand.isProxy) {
                             cand.proxyHost?.let { host ->
-                                if (mediaStatus == 403) geoBlockedProxiesForChannel.add(host) else TvProxyStatus.markFailed(host)
+                                recordFallbackProxyFailure(host, mediaStatus, geoBlockedProxiesForChannel)
                             }
                         }
                         return@probeCandidates null
@@ -3464,7 +3465,7 @@ class ExoPlayerService : BasePlaybackService() {
                         val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
                         if (resolvedCandidate.isProxy) {
                             resolvedCandidate.proxyHost?.let { host ->
-                                if (code == 403) geoBlockedProxiesForChannel.add(host) else TvProxyStatus.markFailed(host)
+                                recordFallbackProxyFailure(host, code, geoBlockedProxiesForChannel)
                             }
                         }
                         nextVideoSwap(silentRetry = silentRetry)
@@ -3782,23 +3783,7 @@ class ExoPlayerService : BasePlaybackService() {
         videoSwapActive = true
         if (!silentRetry && !hidden) {
             val adProxy = candidates.firstOrNull()?.isUserConfiguredProxy == true
-            val swapPlusFallback = !adProxy && TvExperimentalAdblock.isSwapPlusEnabled(this) && !experimentalVodActive
-            if (swapPlusFallback) {
-                runCatching {
-                    val pl = (player?.currentManifest as? HlsManifest)?.mediaPlaylist
-                    val lastTitle = pl?.segments?.lastOrNull()?.title.orEmpty()
-                    val dateRanges = pl?.interstitials?.joinToString(",") { it.id }.orEmpty()
-                    android.util.Log.i(
-                        "TvShadowAdblock",
-                        "Classic Swap fallback on $channelLogin: lastTitle='$lastTitle' dateRanges=[$dateRanges] shadowAdActive=$shadowAdActive"
-                    )
-                }
-            }
-            val toastRes = when {
-                adProxy -> R.string.starting_proxy
-                swapPlusFallback -> R.string.tv_adblock_swap_plus_fallback_toast
-                else -> R.string.starting_video_swap
-            }
+            val toastRes = if (adProxy) R.string.starting_proxy else R.string.starting_video_swap
             serviceListener?.toast(toastRes, Toast.LENGTH_SHORT)
         }
         player?.let { player ->
@@ -7316,6 +7301,25 @@ class ExoPlayerService : BasePlaybackService() {
                 isAd && !hasBound
             }
             return !hasUnboundedAdRange
+        }
+
+        /**
+         * Classifies a fallback HLS proxy failure without over-penalizing slow public servers:
+         * - HTTP 403 -> geo-blocked for this channel only (kept available for other channels)
+         * - Timeout (0) / rate-limit (429) / gateway overload (502/503/504) -> short 45 s transient cooldown
+         * - Other hard HTTP errors -> standard 10-minute cooldown
+         */
+        internal fun recordFallbackProxyFailure(
+            host: String,
+            httpStatus: Int,
+            geoBlocked: MutableSet<String>,
+            nowMs: Long = System.currentTimeMillis(),
+        ) {
+            when (httpStatus) {
+                403 -> geoBlocked.add(host)
+                0, 429, 502, 503, 504 -> TvProxyStatus.markTransientFailed(host, nowMs = nowMs)
+                else -> TvProxyStatus.markFailed(host, nowMs = nowMs)
+            }
         }
         const val MULTIVARIANT_PLAYLIST_REGEX = "^usher\\.ttvnw\\.net$"
         const val MEDIA_PLAYLIST_REGEX = "^(?:[a-z0-9.-]+\\.playlist\\.(?:live-video|ttvnw)\\.net|video-weaver\\.[a-z0-9-]+\\.hls\\.(?:live-video|ttvnw)\\.net)$"

@@ -34,18 +34,34 @@ object TvAdblockBackupPolicy {
     const val WINNER_TTL_MS = 15 * 60_000L
     const val PAIR_PRIORITY_GRACE_MS = 250L
 
+    /** Number of top direct players probed before trying the first batch of diverse last-resort proxies. */
+    internal const val FAST_DIRECT_HEAD_COUNT = 5
+
+    /** Number of diverse last-resort proxies tried right after the top direct players (before niche web players). */
+    internal const val EARLY_PROXY_BATCH_SIZE = 4
+
     /** Built-in public HLS proxy templates (matching MainViewModel.updateProxies) used only as last-resort fallback. */
     val DEFAULT_LAST_RESORT_HLS_PROXIES: List<String> = listOf(
         "eu.luminous.dev/live/\$channel",
-        "eu2.luminous.dev/live/\$channel",
-        "eu3.luminous.dev/live/\$channel",
         "twitch-al.nadeko.net/live/\$channel",
         "lb-eu.cdn-perfprod.com/live/\$channel",
+        "lb-na.cdn-perfprod.com/live/\$channel",
+        "eu2.luminous.dev/live/\$channel",
         "lb-eu2.cdn-perfprod.com/live/\$channel",
+        "eu3.luminous.dev/live/\$channel",
         "lb-eu3.cdn-perfprod.com/live/\$channel",
         "lb-eu4.cdn-perfprod.com/live/\$channel",
         "lb-eu5.cdn-perfprod.com/live/\$channel",
         "as.luminous.dev/live/\$channel",
+        "lb-sa.cdn-perfprod.com/live/\$channel",
+        "lb-as.cdn-perfprod.com/live/\$channel",
+    )
+
+    private val BUILTIN_REGIONAL_FALLBACK_HOSTS = setOf(
+        "lb-na.cdn-perfprod.com",
+        "lb-sa.cdn-perfprod.com",
+        "lb-as.cdn-perfprod.com",
+        "as.luminous.dev",
     )
 
     data class BackupCandidate(
@@ -190,7 +206,6 @@ object TvAdblockBackupPolicy {
         val replaced = withScheme.replace("\$channel", channelLogin.trim().lowercase())
         if (!addQueryParams) return replaced
 
-        val base = replaced.substringBefore('?')
         val existingQuery = replaced.substringAfter('?', "")
         val existingKeys = existingQuery
             .split('&')
@@ -212,6 +227,101 @@ object TvAdblockBackupPolicy {
         return "$replaced$sep${extra.joinToString("&")}"
     }
 
+    private enum class ProxyRegion { EU, NA, SA, AS }
+
+    private fun detectUserRegion(timeZoneId: String?): ProxyRegion {
+        val tz = timeZoneId?.trim().orEmpty()
+        if (tz.startsWith("Asia/", ignoreCase = true) ||
+            tz.startsWith("Australia/", ignoreCase = true) ||
+            tz.startsWith("Pacific/Auckland", ignoreCase = true) ||
+            tz.startsWith("Pacific/Tokyo", ignoreCase = true)
+        ) {
+            return ProxyRegion.AS
+        }
+        if (tz.startsWith("Brazil/", ignoreCase = true) ||
+            tz.contains("Sao_Paulo", ignoreCase = true) ||
+            tz.contains("Buenos_Aires", ignoreCase = true) ||
+            tz.contains("Santiago", ignoreCase = true) ||
+            tz.contains("Bogota", ignoreCase = true) ||
+            tz.contains("Lima", ignoreCase = true) ||
+            tz.contains("Montevideo", ignoreCase = true) ||
+            tz.contains("Caracas", ignoreCase = true)
+        ) {
+            return ProxyRegion.SA
+        }
+        if (tz.startsWith("America/", ignoreCase = true) ||
+            tz.startsWith("US/", ignoreCase = true) ||
+            tz.startsWith("Canada/", ignoreCase = true) ||
+            tz.startsWith("Mexico/", ignoreCase = true) ||
+            tz.startsWith("Pacific/Honolulu", ignoreCase = true)
+        ) {
+            return ProxyRegion.NA
+        }
+        return ProxyRegion.EU
+    }
+
+    private fun proxyHostRegion(host: String): ProxyRegion? = when {
+        host.startsWith("lb-na.") || host.startsWith("na.") || host.startsWith("us.") -> ProxyRegion.NA
+        host.startsWith("lb-sa.") || host.startsWith("sa.") -> ProxyRegion.SA
+        host.startsWith("lb-as.") || host.startsWith("as.") -> ProxyRegion.AS
+        host.startsWith("lb-eu") || host.startsWith("eu") || host.contains("nadeko") -> ProxyRegion.EU
+        else -> null
+    }
+
+    private fun proxyProviderFamily(host: String): String = when {
+        host.endsWith("luminous.dev") -> "luminous"
+        host.endsWith("nadeko.net") -> "nadeko"
+        host.endsWith("cdn-perfprod.com") -> "perfprod"
+        else -> host
+    }
+
+    /**
+     * Reorders automatic last-resort proxies by regional proximity and provider diversity (round-robin across
+     * `luminous`, `nadeko`, `cdn-perfprod`, etc.) so a single provider outage or distant EU server never stalls
+     * midroll recovery for European, North/South American, or Asian viewers.
+     */
+    internal fun diversifyLastResortProxies(
+        candidates: List<BackupCandidate>,
+        timeZoneId: String = java.util.TimeZone.getDefault().id,
+    ): List<BackupCandidate> {
+        if (candidates.size <= 1) return candidates
+        val userRegion = detectUserRegion(timeZoneId)
+        val regionOrder = when (userRegion) {
+            ProxyRegion.NA -> listOf(ProxyRegion.NA, ProxyRegion.EU, ProxyRegion.SA, ProxyRegion.AS)
+            ProxyRegion.SA -> listOf(ProxyRegion.SA, ProxyRegion.NA, ProxyRegion.EU, ProxyRegion.AS)
+            ProxyRegion.AS -> listOf(ProxyRegion.AS, ProxyRegion.NA, ProxyRegion.EU, ProxyRegion.SA)
+            ProxyRegion.EU -> listOf(ProxyRegion.EU, ProxyRegion.NA, ProxyRegion.AS, ProxyRegion.SA)
+        }
+        val regionRank: (BackupCandidate) -> Int = { cand ->
+            val r = cand.proxyHost?.let(::proxyHostRegion)
+            if (r == null) 0 else regionOrder.indexOf(r).let { if (it >= 0) it else regionOrder.size }
+        }
+
+        // First put up to one best candidate matching the user's non-EU region (e.g. lb-na for Americas) right at #0,
+        // then round-robin across provider families so we never hit 4 consecutive hosts on the same provider.
+        val sortedByRegion = candidates.withIndex()
+            .sortedWith(compareBy<IndexedValue<BackupCandidate>> { regionRank(it.value) }.thenBy { it.index })
+            .map { it.value }
+
+        val buckets = LinkedHashMap<String, ArrayDeque<BackupCandidate>>()
+        for (cand in sortedByRegion) {
+            val family = cand.proxyHost?.let(::proxyProviderFamily) ?: cand.key
+            buckets.getOrPut(family) { ArrayDeque() }.addLast(cand)
+        }
+        val out = ArrayList<BackupCandidate>(candidates.size)
+        while (out.size < candidates.size) {
+            var progressed = false
+            for (queue in buckets.values) {
+                if (queue.isNotEmpty()) {
+                    out.add(queue.removeFirst())
+                    progressed = true
+                }
+            }
+            if (!progressed) break
+        }
+        return out
+    }
+
     /**
      * Builds last-resort built-in HLS proxy candidates for [channelLogin], preferring enabled entries from
      * [configuredProxies] (or [DEFAULT_LAST_RESORT_HLS_PROXIES] if none are stored), while skipping any host
@@ -223,23 +333,35 @@ object TvAdblockBackupPolicy {
         configuredProxies: List<CustomProxy>,
         excludedHosts: Set<String> = emptySet(),
         isHostFailed: (String) -> Boolean = { TvProxyStatus.isFailed(it) },
+        timeZoneId: String = java.util.TimeZone.getDefault().id,
     ): List<BackupCandidate> {
-        val enabledCustom = configuredProxies
-            .filter { it.enabled && !it.url.isNullOrBlank() }
+        val userRegion = detectUserRegion(timeZoneId)
+        val eligibleCustom = configuredProxies
+            .filter { proxy ->
+                val url = proxy.url
+                if (url.isNullOrBlank()) {
+                    false
+                } else if (proxy.enabled) {
+                    true
+                } else {
+                    val host = extractHost(url)
+                    host != null && host in BUILTIN_REGIONAL_FALLBACK_HOSTS && proxyHostRegion(host) == userRegion
+                }
+            }
             .sortedBy { it.position }
-        val templates: List<Pair<String, Boolean>> = if (enabledCustom.isNotEmpty()) {
-            enabledCustom.map { it.url!! to it.addQueryParams }
+        val templates: List<Pair<String, Boolean>> = if (eligibleCustom.isNotEmpty()) {
+            eligibleCustom.map { it.url!! to it.addQueryParams }
         } else {
             DEFAULT_LAST_RESORT_HLS_PROXIES.map { it to true }
         }
         val seenHosts = HashSet<String>(excludedHosts.map { it.lowercase() })
-        val out = ArrayList<BackupCandidate>(templates.size)
+        val raw = ArrayList<BackupCandidate>(templates.size)
         for ((tpl, addParams) in templates) {
             val host = extractHost(tpl) ?: continue
             if (host in seenHosts || isHostFailed(host)) continue
             val expanded = expandHlsProxyUrl(tpl, channelLogin, supportedCodecs, addQueryParams = addParams) ?: continue
             seenHosts.add(host)
-            out.add(
+            raw.add(
                 BackupCandidate(
                     platform = PROXY_PLATFORM,
                     playerType = expanded,
@@ -249,20 +371,20 @@ object TvAdblockBackupPolicy {
                 )
             )
         }
-        return out
+        return diversifyLastResortProxies(raw, timeZoneId = timeZoneId)
     }
 
     /**
      * Builds the ordered Classic Swap candidate list:
      * 1. User-configured ads-only proxies ([userAdsOnlyProxies]) first, unchanged.
-     * 2. Direct VAFT + Desktop candidates:
-     *    - Default ordering (`savedSwaps` empty or `android/autoplay` first): uses [CLASSIC_SWAP_DEFAULT_DIRECT_CANDIDATES]
-     *      (with `android/autoplay [kd1unb]` #1, `web/frontpage` #2, `web/site` anon #3, `ios/site`, `ps5/site`,
-     *      `android/autoplay [ue6666]`, `channel_home_live`, `dashboard`, `mobile_web`, etc.) plus any extra custom swaps.
-     *    - Custom user priority (`savedSwaps` starts with a different player): keeps the user's exact order first
-     *      (expanding `android/autoplay` into Mobile `kd1unb` + TV `ue6666`), then appends missing default VAFT players.
-     * 3. Last-resort built-in HLS proxies ([lastResortProxies]) at the very end (deduplicated against user proxies).
-     * 4. Applies session winner memory ([applyWinnerPriority]) without ever banning any direct player.
+     * 2. Top [FAST_DIRECT_HEAD_COUNT] strongest direct VAFT + Desktop candidates across 4 platforms
+     *    (`android/autoplay [kd1unb]`, `web/frontpage`, `web/site`, `ios/site`, `ps5/site`) so normal ad breaks
+     *    recover directly without ever touching a proxy.
+     * 3. Top [EARLY_PROXY_BATCH_SIZE] diverse last-resort HLS proxies right after the top direct players so
+     *    IP-targeted midrolls recover in ~2-4 s instead of sitting on a black screen through 8 weaker direct players.
+     * 4. Remaining direct players (`android/autoplay [ue6666]`, `channel_home_live`, `dashboard`, `mobile_web`, ...),
+     *    followed by any remaining last-resort proxies.
+     * 5. Applies session winner memory ([applyWinnerPriority]) without ever banning any direct player.
      */
     fun buildClassicSwapCandidates(
         savedSwaps: List<VideoSwap>,
@@ -313,7 +435,17 @@ object TvAdblockBackupPolicy {
         val userProxyKeys = userAdsOnlyProxies.map { it.key }.toSet()
         val dedupedLastResort = lastResortProxies.filter { it.key !in userProxyKeys }
 
-        val combined = userAdsOnlyProxies + direct + dedupedLastResort
+        val interleaved = if (dedupedLastResort.isEmpty()) {
+            direct
+        } else {
+            val headDirect = direct.take(FAST_DIRECT_HEAD_COUNT)
+            val tailDirect = direct.drop(FAST_DIRECT_HEAD_COUNT)
+            val earlyProxies = dedupedLastResort.take(EARLY_PROXY_BATCH_SIZE)
+            val tailProxies = dedupedLastResort.drop(EARLY_PROXY_BATCH_SIZE)
+            headDirect + earlyProxies + tailDirect + tailProxies
+        }
+
+        val combined = userAdsOnlyProxies + interleaved
         return applyWinnerPriority(
             candidates = combined,
             winnerKey = winnerKey,

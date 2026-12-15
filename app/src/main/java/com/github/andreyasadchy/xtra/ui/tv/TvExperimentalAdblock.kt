@@ -139,15 +139,12 @@ object TvExperimentalAdblock {
         return prefs.getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false) && !isAnyProxyEnabled(context)
     }
 
-    /** True when the experimental continuous Shadow HLS adblocker (`Adblock (Swap+)`) is active. */
-    fun isSwapPlusEnabled(context: Context): Boolean {
-        val prefs = context.prefs()
-        return prefs.getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false) && !isAnyProxyEnabled(context)
-    }
+    /** Swap+ was retired in 1.4.22 in favor of unified Classic Swap; always returns false. */
+    fun isSwapPlusEnabled(context: Context): Boolean = false
 
     /**
      * Swap Adblock (`player_adblock`) is always active on TV unless a proxy is enabled, and acts as the
-     * automatic fallback whenever Adblock (Swap+) or Adblock (VOD) is enabled on both TV and mobile.
+     * automatic fallback whenever Adblock (VOD) is enabled on both TV and mobile (and during Swap+ migration).
      */
     fun isSwapAdblockEnabled(context: Context): Boolean {
         val prefs = context.prefs()
@@ -161,23 +158,58 @@ object TvExperimentalAdblock {
         return prefs.getBoolean(C.PLAYER_ADBLOCK, true)
     }
 
-    /** Enforces mutual exclusion rules between Adblock (VOD), Adblock (Swap+), Adblock (Swap), and Proxies. */
+    internal data class NormalizedAdblockPrefs(
+        val clearSwapPlus: Boolean,
+        val enableSwap: Boolean,
+        val disableProxies: Boolean,
+    )
+
+    internal fun computeNormalizedAdblockPrefs(
+        swapPlusWasEnabled: Boolean,
+        expEnabled: Boolean,
+        customProxyEnabled: Boolean,
+        streamProxyEnabled: Boolean,
+        swapEnabled: Boolean,
+        isTv: Boolean,
+    ): NormalizedAdblockPrefs {
+        val anyProxy = customProxyEnabled || streamProxyEnabled
+        val disableProxies = expEnabled && anyProxy
+        val enableSwap = when {
+            expEnabled && !swapEnabled -> true
+            swapPlusWasEnabled && !anyProxy && !swapEnabled -> true
+            isTv && !anyProxy && !swapEnabled -> true
+            else -> false
+        }
+        return NormalizedAdblockPrefs(
+            clearSwapPlus = swapPlusWasEnabled,
+            enableSwap = enableSwap,
+            disableProxies = disableProxies,
+        )
+    }
+
+    /** Enforces mutual exclusion rules between Adblock (VOD), Adblock (Swap), and Proxies, migrating retired Swap+ users to Swap. */
     fun normalizePrefs(context: Context) {
         val prefs = context.prefs()
-        val exp = prefs.getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false)
-        val swapPlus = prefs.getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
-        val customProxy = prefs.getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
-        val streamProxy = prefs.getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
-        val swap = prefs.getBoolean(C.PLAYER_ADBLOCK, true)
-        if ((exp || swapPlus) && (customProxy || streamProxy || !swap)) {
+        val plan = computeNormalizedAdblockPrefs(
+            swapPlusWasEnabled = prefs.getBoolean(C.TV_ADBLOCK_SWAP_PLUS, false),
+            expEnabled = prefs.getBoolean(C.TV_EXPERIMENTAL_ADBLOCK, false),
+            customProxyEnabled = prefs.getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false),
+            streamProxyEnabled = prefs.getBoolean(C.PLAYER_USE_STREAM_PROXY, false),
+            swapEnabled = prefs.getBoolean(C.PLAYER_ADBLOCK, true),
+            isTv = TvUi.isTv(context),
+        )
+        if (plan.clearSwapPlus || plan.enableSwap || plan.disableProxies) {
             prefs.edit {
-                putBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
-                putBoolean(C.PLAYER_USE_STREAM_PROXY, false)
-                putBoolean(C.PLAYER_ADBLOCK, true)
-            }
-        } else if (TvUi.isTv(context) && !customProxy && !streamProxy && !swap) {
-            prefs.edit {
-                putBoolean(C.PLAYER_ADBLOCK, true)
+                if (plan.clearSwapPlus) {
+                    putBoolean(C.TV_ADBLOCK_SWAP_PLUS, false)
+                }
+                if (plan.disableProxies) {
+                    putBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
+                    putBoolean(C.PLAYER_USE_STREAM_PROXY, false)
+                }
+                if (plan.enableSwap) {
+                    putBoolean(C.PLAYER_ADBLOCK, true)
+                }
             }
         }
     }
