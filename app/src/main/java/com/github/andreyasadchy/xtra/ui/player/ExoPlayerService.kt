@@ -3296,7 +3296,6 @@ class ExoPlayerService : BasePlaybackService() {
                 val userProxyClient = buildStatelessSwapHttpClient(timeoutMs = proxyTimeoutMs, isolatedPool = true)
                 val lastResortProxyClient = buildStatelessSwapHttpClient(timeoutMs = 5_000L, isolatedPool = true)
                 val configuredCodecs = prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
-                val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
                 val candidates = buildCurrentClassicSwapCandidates(login)
 
                 val matched = try {
@@ -3353,7 +3352,8 @@ class ExoPlayerService : BasePlaybackService() {
                                     proxyPassword = null,
                                     proxyTimeout = null,
                                     enableIntegrity = false,
-                                    deviceIdOverride = if (cand.useAuthToken) null else anonDeviceId,
+                                    deviceIdOverride = null,
+                                    playSessionId = TwitchApiHelper.generateBackupPlaySessionId(),
                                 )
                             } catch (ce: kotlinx.coroutines.CancellationException) {
                                 throw ce

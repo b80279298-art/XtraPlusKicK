@@ -246,6 +246,7 @@ object TvPreviewSource {
         includeAccountToken: Boolean,
         clientIdOverride: String? = null,
         deviceIdOverride: String? = null,
+        playSessionId: String? = null,
     ): String? {
         val xtraModule = (context.applicationContext as XtraApp).xtraModule
         return try {
@@ -271,11 +272,8 @@ object TvPreviewSource {
                 proxyPassword = null,
                 proxyTimeout = null,
                 enableIntegrity = false,
-                deviceIdOverride = if (useAnonBackup) {
-                    deviceIdOverride ?: TwitchApiHelper.getAnonymousBackupDeviceId()
-                } else {
-                    null
-                },
+                deviceIdOverride = deviceIdOverride,
+                playSessionId = playSessionId,
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -390,7 +388,6 @@ object TvPreviewSource {
             winnerKey = winner?.first,
             winnerIsProxy = winner?.second == true,
         )
-        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
         val firstReachable = AtomicReference<String?>(fallback)
 
         val matched = TvAdblockBackupPolicy.probeCandidates(
@@ -405,7 +402,8 @@ object TvPreviewSource {
                 supportedCodecs = "h264",
                 includeAccountToken = false,
                 clientIdOverride = cand.clientIdOverride,
-                deviceIdOverride = anonDeviceId,
+                deviceIdOverride = null,
+                playSessionId = TwitchApiHelper.generateBackupPlaySessionId(),
             ) ?: return@probeCandidates null
             val probed = probeMasterForVariant(probeClient, masterUrl, maxHeight) ?: return@probeCandidates null
             firstReachable.compareAndSet(null, probed.variantUrl)
@@ -464,7 +462,6 @@ object TvPreviewSource {
             winnerIsProxy = false,
         ).filterNot { it.isProxy }
 
-        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
         val firstReachable = AtomicReference<String?>(null)
 
         val matched = TvAdblockBackupPolicy.probeCandidates(
@@ -479,7 +476,8 @@ object TvPreviewSource {
                 supportedCodecs = codecs,
                 includeAccountToken = false,
                 clientIdOverride = cand.clientIdOverride,
-                deviceIdOverride = anonDeviceId,
+                deviceIdOverride = null,
+                playSessionId = TwitchApiHelper.generateBackupPlaySessionId(),
             ) ?: return@probeCandidates null
             val probed = probeMasterForVariant(probeClient, masterUrl, maxHeight) ?: return@probeCandidates null
             firstReachable.compareAndSet(null, probed.variantUrl)

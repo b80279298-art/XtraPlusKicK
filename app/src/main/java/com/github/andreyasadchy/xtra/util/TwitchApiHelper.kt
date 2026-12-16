@@ -234,10 +234,17 @@ object TwitchApiHelper {
     }
 
     /**
-     * Stable session-scoped anonymous `X-Device-Id` for signed-out backup token requests (VAFT `SignedOutDeviceID`
-     * parity): created once per app session instead of generating a suspicious brand-new device ID on every probe.
+     * Legacy session-scoped anonymous `X-Device-Id` helper (kept for compatibility; anonymous backup
+     * requests now omit `X-Device-Id` completely to match TTV-AB v42.0.0+).
      */
     fun getAnonymousBackupDeviceId(): String = sessionAnonymousBackupDeviceId
+
+    /**
+     * Generates a fresh 32-character lowercase hex `play_session_id` for each backup Usher playlist probe
+     * so Twitch treats the replacement stream as an isolated playback session separate from the ad-bearing main stream.
+     */
+    fun generateBackupPlaySessionId(): String =
+        java.util.UUID.randomUUID().toString().replace("-", "")
 
     /**
      * Headers of the Twitch website for the stream access token: 1440p (enhanced broadcasting) is only given to the

@@ -139,8 +139,8 @@ object TvAdblockBackupPolicy {
 
     /**
      * Default Classic Swap direct candidates: full Source-quality profiles first (`ps4/site`, `android/site`,
-     * `web/frontpage`, `web/site`, `ios/site`, `ps5/site`), followed by `android/autoplay` (mobile then TV),
-     * `android/picture-by-picture`, and the remaining web fallback player types.
+     * `android/mobile_feed`, `web/frontpage`, `web/site`, `ios/site`, `ps5/site`), followed by `android/autoplay`
+     * (mobile then TV), `android/picture-by-picture`, and the remaining web fallback player types.
      *
      * When the user is signed in (`includeSignedInFallback = true`), each profile in
      * [CLASSIC_SWAP_SIGNED_IN_PAIRED_KEYS] alternates **signed-in -> anonymous** in place so both logged-in
@@ -149,6 +149,7 @@ object TvAdblockBackupPolicy {
     val CLASSIC_SWAP_DEFAULT_DIRECT_CANDIDATES: List<BackupCandidate> = listOf(
         BackupCandidate("ps4", "site"),
         BackupCandidate("android", "site", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID),
+        BackupCandidate("android", "mobile_feed", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID),
         BackupCandidate("web", "frontpage"),
         BackupCandidate("web", "site"),
         BackupCandidate("ios", "site"),
@@ -172,6 +173,7 @@ object TvAdblockBackupPolicy {
     internal val CLASSIC_SWAP_SIGNED_IN_PAIRED_KEYS: Set<String> = setOf(
         BackupCandidate("ps4", "site").key,
         BackupCandidate("android", "site", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID).key,
+        BackupCandidate("android", "mobile_feed", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID).key,
         BackupCandidate("web", "frontpage").key,
         BackupCandidate("web", "site").key,
         BackupCandidate("ios", "site").key,

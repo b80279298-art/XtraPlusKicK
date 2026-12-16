@@ -51,7 +51,8 @@ class Release1423AdblockTest {
         assertTrue(loggedOut.none { it.useAuthToken })
         assertEquals("ps4/site", "${loggedOut[0].platform}/${loggedOut[0].playerType}")
         assertEquals("android/site", "${loggedOut[1].platform}/${loggedOut[1].playerType}")
-        assertEquals("web/frontpage", "${loggedOut[2].platform}/${loggedOut[2].playerType}")
+        assertEquals("android/mobile_feed", "${loggedOut[2].platform}/${loggedOut[2].playerType}")
+        assertEquals("web/frontpage", "${loggedOut[3].platform}/${loggedOut[3].playerType}")
         assertTrue(loggedOut.any { it.platform == "android" && it.playerType == "picture-by-picture" })
 
         val signedIn = TvAdblockBackupPolicy.buildClassicSwapCandidates(
@@ -64,6 +65,7 @@ class Release1423AdblockTest {
         val expectedPairs = listOf(
             "ps4/site",
             "android/site",
+            "android/mobile_feed",
             "web/frontpage",
             "web/site",
             "ios/site",
