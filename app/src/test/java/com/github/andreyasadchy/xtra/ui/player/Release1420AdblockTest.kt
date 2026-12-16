@@ -108,11 +108,18 @@ class Release1420AdblockTest {
         assertEquals("autoplay", candidates[0].playerType)
         assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, candidates[0].clientIdOverride)
 
-        assertEquals("web", candidates[1].platform)
-        assertEquals("frontpage", candidates[1].playerType)
+        assertEquals("ps4", candidates[1].platform)
+        assertEquals("site", candidates[1].playerType)
 
-        assertEquals("web", candidates[2].platform)
+        assertEquals("android", candidates[2].platform)
         assertEquals("site", candidates[2].playerType)
+        assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, candidates[2].clientIdOverride)
+
+        assertEquals("web", candidates[3].platform)
+        assertEquals("frontpage", candidates[3].playerType)
+
+        assertEquals("web", candidates[4].platform)
+        assertEquals("site", candidates[4].playerType)
 
         val mobileIdx = candidates.indexOfFirst {
             it.platform == "android" && it.playerType == "autoplay" && it.clientIdOverride == TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID
@@ -124,6 +131,9 @@ class Release1420AdblockTest {
         assertTrue(tvIdx > mobileIdx)
 
         val labels = candidates.map { "${it.platform}/${it.playerType}" }
+        assertTrue("ps4/site" in labels)
+        assertTrue("android/site" in labels)
+        assertTrue("android/picture-by-picture" in labels)
         assertTrue("ios/site" in labels)
         assertTrue("ps5/site" in labels)
         assertTrue("web/channel_home_live" in labels)

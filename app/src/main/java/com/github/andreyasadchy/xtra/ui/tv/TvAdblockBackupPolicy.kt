@@ -72,6 +72,7 @@ object TvAdblockBackupPolicy {
         val isUserConfiguredProxy: Boolean = false,
         val proxyHost: String? = null,
         val sourcePosition: Int = -1,
+        val useAuthToken: Boolean = false,
     ) {
         val cidTag: String?
             get() = when (clientIdOverride) {
@@ -85,7 +86,8 @@ object TvAdblockBackupPolicy {
             get() = if (isProxy) {
                 "proxy:${(proxyHost ?: extractHost(playerType) ?: playerType).lowercase()}"
             } else {
-                "$platform/$playerType:${clientIdOverride ?: "default"}"
+                val authSuffix = if (useAuthToken) ":auth" else ""
+                "$platform/$playerType:${clientIdOverride ?: "default"}$authSuffix"
             }
 
         val logLabel: String
@@ -103,7 +105,14 @@ object TvAdblockBackupPolicy {
                 val h = height?.takeIf { it > 0 }
                 return if (h != null) "$base · ${h}p" else base
             }
-            val base = playerType.substringAfterLast('/').trim().ifEmpty { "backup" }
+            val base = when {
+                platform.equals("ios", ignoreCase = true) && playerType.equals("site", ignoreCase = true) -> "ios"
+                platform.equals("ps4", ignoreCase = true) && playerType.equals("site", ignoreCase = true) -> "ps4"
+                platform.equals("ps5", ignoreCase = true) && playerType.equals("site", ignoreCase = true) -> "ps5"
+                platform.equals("android", ignoreCase = true) && playerType.equals("site", ignoreCase = true) -> "android"
+                platform.equals("android", ignoreCase = true) && playerType.equals("picture-by-picture", ignoreCase = true) -> "android pbp"
+                else -> playerType.substringAfterLast('/').trim().ifEmpty { "backup" }
+            }
             val h = height?.takeIf { it > 0 }
             return if (h != null) "$base · ${h}p" else base
         }
@@ -125,14 +134,23 @@ object TvAdblockBackupPolicy {
         BackupCandidate("web", "picture-by-picture"),
     )
 
-    /** Default Classic Swap direct candidates when `android/autoplay` is #1. */
+    /**
+     * Default Classic Swap direct candidates when `android/autoplay` is #1.
+     * Top 5 head (`FAST_DIRECT_HEAD_COUNT`) prioritizes the strongest Dec 2026 ad-free profiles across
+     * Android, PS4, and Web (`android/autoplay`, `ps4/site`, `android/site`, `web/frontpage`, `web/site`),
+     * followed after the early live proxy batch by `ios/site`, `ps5/site`, TV `autoplay`, `android/pbp`,
+     * and the remaining web fallback player types.
+     */
     val CLASSIC_SWAP_DEFAULT_DIRECT_CANDIDATES: List<BackupCandidate> = listOf(
         BackupCandidate("android", "autoplay", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID),
+        BackupCandidate("ps4", "site"),
+        BackupCandidate("android", "site", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID),
         BackupCandidate("web", "frontpage"),
         BackupCandidate("web", "site"),
         BackupCandidate("ios", "site"),
         BackupCandidate("ps5", "site"),
         BackupCandidate("android", "autoplay", clientIdOverride = TwitchApiHelper.ANDROID_TV_CLIENT_ID),
+        BackupCandidate("android", "picture-by-picture", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID),
         BackupCandidate("web", "channel_home_live"),
         BackupCandidate("web", "dashboard"),
         BackupCandidate("web", "mobile_web"),
@@ -140,6 +158,17 @@ object TvAdblockBackupPolicy {
         BackupCandidate("web", "embed"),
         BackupCandidate("web", "popout"),
         BackupCandidate("web", "thunderdome"),
+    )
+
+    /**
+     * Last-resort signed-in direct candidates (matching Dec 2026 VAFT/TTV-AB `SwitchBackupLogin`):
+     * only probed when every anonymous direct player and reachable proxy carried ads on a logged-in session.
+     */
+    val CLASSIC_SWAP_SIGNED_IN_FALLBACK_CANDIDATES: List<BackupCandidate> = listOf(
+        BackupCandidate("ps4", "site", useAuthToken = true),
+        BackupCandidate("android", "site", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, useAuthToken = true),
+        BackupCandidate("android", "autoplay", clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, useAuthToken = true),
+        BackupCandidate("web", "frontpage", useAuthToken = true),
     )
 
     private data class WinnerEntry(
@@ -377,14 +406,16 @@ object TvAdblockBackupPolicy {
     /**
      * Builds the ordered Classic Swap candidate list:
      * 1. User-configured ads-only proxies ([userAdsOnlyProxies]) first, unchanged.
-     * 2. Top [FAST_DIRECT_HEAD_COUNT] strongest direct VAFT + Desktop candidates across 4 platforms
-     *    (`android/autoplay [kd1unb]`, `web/frontpage`, `web/site`, `ios/site`, `ps5/site`) so normal ad breaks
-     *    recover directly without ever touching a proxy.
-     * 3. Top [EARLY_PROXY_BATCH_SIZE] diverse last-resort HLS proxies right after the top direct players so
-     *    IP-targeted midrolls recover in ~2-4 s instead of sitting on a black screen through 8 weaker direct players.
-     * 4. Remaining direct players (`android/autoplay [ue6666]`, `channel_home_live`, `dashboard`, `mobile_web`, ...),
-     *    followed by any remaining last-resort proxies.
-     * 5. Applies session winner memory ([applyWinnerPriority]) without ever banning any direct player.
+     * 2. Top [FAST_DIRECT_HEAD_COUNT] strongest direct candidates (`android/autoplay [kd1unb]`, `ps4/site`,
+     *    `android/site [kd1unb]`, `web/frontpage`, `web/site`) so normal ad breaks recover directly without
+     *    touching a proxy.
+     * 3. Top [EARLY_PROXY_BATCH_SIZE] diverse reachable last-resort HLS proxies right after the top direct players
+     *    so IP-targeted breaks recover quickly instead of sitting through weaker web player types.
+     * 4. Remaining direct players (`ios/site`, `ps5/site`, `android/autoplay [ue6666]`, `android/picture-by-picture`,
+     *    `channel_home_live`, `dashboard`, `mobile_web`, ...), followed by any remaining last-resort proxies.
+     * 5. Optional signed-in direct fallback ([CLASSIC_SWAP_SIGNED_IN_FALLBACK_CANDIDATES]) strictly last when
+     *    [includeSignedInFallback] is true and every anonymous direct + proxy candidate carried ads.
+     * 6. Applies session winner memory ([applyWinnerPriority]) without ever banning any direct player.
      */
     fun buildClassicSwapCandidates(
         savedSwaps: List<VideoSwap>,
@@ -393,13 +424,14 @@ object TvAdblockBackupPolicy {
         lastResortProxies: List<BackupCandidate> = emptyList(),
         winnerKey: String? = null,
         winnerIsProxy: Boolean = false,
+        includeSignedInFallback: Boolean = false,
     ): List<BackupCandidate> {
         val enabledSaved = savedSwaps
             .filter { it.enabled && !it.platform.isNullOrBlank() && !it.playerType.isNullOrBlank() }
             .sortedBy { it.position }
 
-        val direct = ArrayList<BackupCandidate>(16)
-        val seenKeys = HashSet<String>(24)
+        val direct = ArrayList<BackupCandidate>(20)
+        val seenKeys = HashSet<String>(28)
         fun addUnique(c: BackupCandidate) {
             if (seenKeys.add(c.key)) direct.add(c)
         }
@@ -445,7 +477,13 @@ object TvAdblockBackupPolicy {
             headDirect + earlyProxies + tailDirect + tailProxies
         }
 
-        val combined = userAdsOnlyProxies + interleaved
+        val signedInTail = if (adblockEnabled && includeSignedInFallback) {
+            CLASSIC_SWAP_SIGNED_IN_FALLBACK_CANDIDATES
+        } else {
+            emptyList()
+        }
+
+        val combined = userAdsOnlyProxies + interleaved + signedInTail
         return applyWinnerPriority(
             candidates = combined,
             winnerKey = winnerKey,
