@@ -102,7 +102,7 @@ class Release1422AdblockTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun classicSwapInterleavesEarlyProxyBatchAfterTopFiveDirectPlayers() {
+    fun classicSwapKeepsDirectPlayersBeforeLastResortProxies() {
         val lastResort = TvAdblockBackupPolicy.buildLastResortProxyCandidates(
             channelLogin = "zerator",
             supportedCodecs = "av1,h265,h264",
@@ -116,25 +116,19 @@ class Release1422AdblockTest {
             lastResortProxies = lastResort,
         )
 
-        // First 5 candidates must stay pure direct players (zero proxies touched when direct works)
-        assertEquals(5, TvAdblockBackupPolicy.FAST_DIRECT_HEAD_COUNT)
-        assertTrue(candidates.take(5).none { it.isProxy })
-        assertEquals("android/autoplay", "${candidates[0].platform}/${candidates[0].playerType}")
-        assertEquals("web/frontpage", "${candidates[1].platform}/${candidates[1].playerType}")
-        assertEquals("web/site", "${candidates[2].platform}/${candidates[2].playerType}")
-        assertEquals("ios/site", "${candidates[3].platform}/${candidates[3].playerType}")
-        assertEquals("ps5/site", "${candidates[4].platform}/${candidates[4].playerType}")
+        // Source-quality direct players come first (zero proxies touched when direct works)
+        assertTrue(candidates.take(6).none { it.isProxy })
+        assertEquals("ps4/site", "${candidates[0].platform}/${candidates[0].playerType}")
+        assertEquals("android/site", "${candidates[1].platform}/${candidates[1].playerType}")
+        assertEquals("web/frontpage", "${candidates[2].platform}/${candidates[2].playerType}")
+        assertEquals("web/site", "${candidates[3].platform}/${candidates[3].playerType}")
+        assertEquals("ios/site", "${candidates[4].platform}/${candidates[4].playerType}")
+        assertEquals("ps5/site", "${candidates[5].platform}/${candidates[5].playerType}")
 
-        // Positions 5..8 must be the first 4 diverse last-resort proxies (fast midroll recovery)
-        val earlyProxies = candidates.subList(5, 9)
-        assertTrue(earlyProxies.all { it.isProxy && !it.isUserConfiguredProxy })
-
-        // Remaining direct players still appear right after the early proxy batch
-        val remainingStart = candidates[9]
-        assertFalse(remainingStart.isProxy)
-        assertTrue(candidates.drop(9).any { it.platform == "web" && it.playerType == "dashboard" })
-        // Remaining tail proxies follow after the tail direct players
-        assertTrue(candidates.last().isProxy)
+        // Every direct player appears strictly before the first last-resort proxy
+        val firstProxyIdx = candidates.indexOfFirst { it.isProxy }
+        assertEquals(TvAdblockBackupPolicy.CLASSIC_SWAP_DEFAULT_DIRECT_CANDIDATES.size, firstProxyIdx)
+        assertTrue(candidates.subList(firstProxyIdx, candidates.size).all { it.isProxy && !it.isUserConfiguredProxy })
     }
 
     // -------------------------------------------------------------------------

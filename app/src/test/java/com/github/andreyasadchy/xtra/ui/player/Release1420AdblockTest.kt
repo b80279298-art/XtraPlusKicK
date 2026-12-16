@@ -104,15 +104,24 @@ class Release1420AdblockTest {
             adblockEnabled = true,
         )
 
-        assertEquals("android", candidates[0].platform)
-        assertEquals("autoplay", candidates[0].playerType)
-        assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, candidates[0].clientIdOverride)
+        assertEquals("ps4", candidates[0].platform)
+        assertEquals("site", candidates[0].playerType)
 
-        assertEquals("web", candidates[1].platform)
-        assertEquals("frontpage", candidates[1].playerType)
+        assertEquals("android", candidates[1].platform)
+        assertEquals("site", candidates[1].playerType)
+        assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, candidates[1].clientIdOverride)
 
         assertEquals("web", candidates[2].platform)
-        assertEquals("site", candidates[2].playerType)
+        assertEquals("frontpage", candidates[2].playerType)
+
+        assertEquals("web", candidates[3].platform)
+        assertEquals("site", candidates[3].playerType)
+
+        assertEquals("ios", candidates[4].platform)
+        assertEquals("site", candidates[4].playerType)
+
+        assertEquals("ps5", candidates[5].platform)
+        assertEquals("site", candidates[5].playerType)
 
         val mobileIdx = candidates.indexOfFirst {
             it.platform == "android" && it.playerType == "autoplay" && it.clientIdOverride == TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID
@@ -120,10 +129,13 @@ class Release1420AdblockTest {
         val tvIdx = candidates.indexOfFirst {
             it.platform == "android" && it.playerType == "autoplay" && it.clientIdOverride == TwitchApiHelper.ANDROID_TV_CLIENT_ID
         }
-        assertTrue(mobileIdx == 0)
+        assertEquals(6, mobileIdx)
         assertTrue(tvIdx > mobileIdx)
 
         val labels = candidates.map { "${it.platform}/${it.playerType}" }
+        assertTrue("ps4/site" in labels)
+        assertTrue("android/site" in labels)
+        assertTrue("android/picture-by-picture" in labels)
         assertTrue("ios/site" in labels)
         assertTrue("ps5/site" in labels)
         assertTrue("web/channel_home_live" in labels)
@@ -230,9 +242,8 @@ class Release1420AdblockTest {
         assertEquals(userProxy.key, ordered[0].key)
         // #1 direct player stays BEFORE fallback proxy so we return to direct immediately when ads clear
         assertFalse(ordered[1].isProxy)
-        assertEquals("android", ordered[1].platform)
-        assertEquals("autoplay", ordered[1].playerType)
-        assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, ordered[1].clientIdOverride)
+        assertEquals("ps4", ordered[1].platform)
+        assertEquals("site", ordered[1].playerType)
         // Winning fallback proxy sits right after #1 direct for <1s fallback if IP is still ad-targeted
         assertEquals(winningFallback.key, ordered[2].key)
         // Every remaining direct player is STILL present (zero bans)

@@ -9353,7 +9353,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
             badge.bind(info, accent)
             badge.visibility = View.VISIBLE
-            if (info.progress != null || info.remainingSeconds != null) {
+            if (info.progress != null || info.remainingSeconds != null || info.isProbing) {
                 badge.postDelayed(adblockBadgeRefresh, 250L)
             }
         } else {
