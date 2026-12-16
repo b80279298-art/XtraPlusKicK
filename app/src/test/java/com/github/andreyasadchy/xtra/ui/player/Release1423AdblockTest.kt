@@ -31,7 +31,7 @@ class Release1423AdblockTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun classicSwapIncludesPs4AndroidProfilesAndOptionalSignedInTail() {
+    fun classicSwapAlternatesSignedInAndAnonymousSourceProfilesFirst_andKeepsProxiesLast() {
         assertTrue(TwitchApiHelper.usesWebClientIdForPlatform("ps4"))
         assertFalse(TwitchApiHelper.usesWebClientIdForPlatform("android"))
 
@@ -42,51 +42,83 @@ class Release1423AdblockTest {
             isHostFailed = { false },
             timeZoneId = "Europe/Paris",
         )
-        val withoutAuth = TvAdblockBackupPolicy.buildClassicSwapCandidates(
+        val loggedOut = TvAdblockBackupPolicy.buildClassicSwapCandidates(
             savedSwaps = emptyList(),
             adblockEnabled = true,
             lastResortProxies = proxies,
             includeSignedInFallback = false,
         )
-        assertTrue(withoutAuth.none { it.useAuthToken })
-        assertTrue(withoutAuth.any { it.platform == "ps4" && it.playerType == "site" })
-        assertTrue(withoutAuth.any { it.platform == "android" && it.playerType == "site" })
-        assertTrue(withoutAuth.any { it.platform == "android" && it.playerType == "picture-by-picture" })
+        assertTrue(loggedOut.none { it.useAuthToken })
+        assertEquals("ps4/site", "${loggedOut[0].platform}/${loggedOut[0].playerType}")
+        assertEquals("android/site", "${loggedOut[1].platform}/${loggedOut[1].playerType}")
+        assertEquals("web/frontpage", "${loggedOut[2].platform}/${loggedOut[2].playerType}")
+        assertTrue(loggedOut.any { it.platform == "android" && it.playerType == "picture-by-picture" })
 
-        val withAuth = TvAdblockBackupPolicy.buildClassicSwapCandidates(
+        val signedIn = TvAdblockBackupPolicy.buildClassicSwapCandidates(
             savedSwaps = emptyList(),
             adblockEnabled = true,
             lastResortProxies = proxies,
             includeSignedInFallback = true,
         )
-        val authTail = withAuth.takeLast(TvAdblockBackupPolicy.CLASSIC_SWAP_SIGNED_IN_FALLBACK_CANDIDATES.size)
-        assertTrue(authTail.all { it.useAuthToken && !it.isProxy })
-        // Signed-in keys must remain distinct from anonymous keys so failedCandidatesThisBreak never collides
-        val anonKeys = withAuth.filterNot { it.useAuthToken }.map { it.key }.toSet()
-        assertTrue(authTail.none { it.key in anonKeys })
+        // Top profiles must alternate connected -> anonymous in place (source quality first, then autoplay)
+        val expectedPairs = listOf(
+            "ps4/site",
+            "android/site",
+            "web/frontpage",
+            "web/site",
+            "ios/site",
+            "ps5/site",
+            "android/autoplay",
+        )
+        expectedPairs.forEachIndexed { i, expected ->
+            val authCand = signedIn[i * 2]
+            val anonCand = signedIn[i * 2 + 1]
+            assertEquals(expected, "${authCand.platform}/${authCand.playerType}")
+            assertTrue("Expected auth candidate at index ${i * 2}", authCand.useAuthToken)
+            assertEquals(expected, "${anonCand.platform}/${anonCand.playerType}")
+            assertFalse("Expected anon candidate at index ${i * 2 + 1}", anonCand.useAuthToken)
+            assertTrue(authCand.key != anonCand.key)
+        }
+
+        // Every direct candidate (auth + anon) must appear strictly before the first last-resort proxy
+        val firstProxyIdx = signedIn.indexOfFirst { it.isProxy }
+        assertTrue(firstProxyIdx >= expectedPairs.size * 2)
+        assertTrue(signedIn.subList(0, firstProxyIdx).none { it.isProxy })
+        assertTrue(signedIn.subList(firstProxyIdx, signedIn.size).all { it.isProxy && !it.isUserConfiguredProxy })
     }
 
     @Test
-    fun backupCandidateBadgeLabels_formatNewPlatformProfilesCleanly() {
-        assertEquals("ps4 · 1080p", TvAdblockBackupPolicy.BackupCandidate("ps4", "site").badgeLabel(1080))
+    fun backupCandidateBadgeLabels_formatActiveAndLiveProbingLabelsCleanly() {
+        val ps4 = TvAdblockBackupPolicy.BackupCandidate("ps4", "site")
+        assertEquals("ps4 · 1080p", ps4.badgeLabel(1080))
+        assertEquals("ps4…", ps4.probingBadgeLabel())
+
         assertEquals("ps5 · 720p", TvAdblockBackupPolicy.BackupCandidate("ps5", "site").badgeLabel(720))
         assertEquals("ios", TvAdblockBackupPolicy.BackupCandidate("ios", "site").badgeLabel(null))
-        assertEquals(
-            "android · 1080p",
-            TvAdblockBackupPolicy.BackupCandidate(
-                "android",
-                "site",
-                clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID,
-            ).badgeLabel(1080),
+
+        val androidSite = TvAdblockBackupPolicy.BackupCandidate(
+            "android",
+            "site",
+            clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID,
         )
-        assertEquals(
-            "android pbp · 360p",
-            TvAdblockBackupPolicy.BackupCandidate(
-                "android",
-                "picture-by-picture",
-                clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID,
-            ).badgeLabel(360),
+        assertEquals("android · 1080p", androidSite.badgeLabel(1080))
+        assertEquals("android…", androidSite.probingBadgeLabel())
+
+        val androidPbp = TvAdblockBackupPolicy.BackupCandidate(
+            "android",
+            "picture-by-picture",
+            clientIdOverride = TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID,
         )
+        assertEquals("android pbp · 360p", androidPbp.badgeLabel(360))
+        assertEquals("android pbp…", androidPbp.probingBadgeLabel())
+
+        val proxy = TvAdblockBackupPolicy.BackupCandidate(
+            platform = TvAdblockBackupPolicy.PROXY_PLATFORM,
+            playerType = "https://eu.luminous.dev/live/test",
+            isProxy = true,
+            proxyHost = "eu.luminous.dev",
+        )
+        assertEquals("Proxy EU Luminous…", proxy.probingBadgeLabel())
     }
 
     // -------------------------------------------------------------------------
