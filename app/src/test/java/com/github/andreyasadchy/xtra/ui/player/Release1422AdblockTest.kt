@@ -117,13 +117,14 @@ class Release1422AdblockTest {
         )
 
         // Source-quality direct players come first (zero proxies touched when direct works)
-        assertTrue(candidates.take(6).none { it.isProxy })
+        assertTrue(candidates.take(7).none { it.isProxy })
         assertEquals("ps4/site", "${candidates[0].platform}/${candidates[0].playerType}")
         assertEquals("android/site", "${candidates[1].platform}/${candidates[1].playerType}")
-        assertEquals("web/frontpage", "${candidates[2].platform}/${candidates[2].playerType}")
-        assertEquals("web/site", "${candidates[3].platform}/${candidates[3].playerType}")
-        assertEquals("ios/site", "${candidates[4].platform}/${candidates[4].playerType}")
-        assertEquals("ps5/site", "${candidates[5].platform}/${candidates[5].playerType}")
+        assertEquals("android/mobile_feed", "${candidates[2].platform}/${candidates[2].playerType}")
+        assertEquals("web/frontpage", "${candidates[3].platform}/${candidates[3].playerType}")
+        assertEquals("web/site", "${candidates[4].platform}/${candidates[4].playerType}")
+        assertEquals("ios/site", "${candidates[5].platform}/${candidates[5].playerType}")
+        assertEquals("ps5/site", "${candidates[6].platform}/${candidates[6].playerType}")
 
         // Every direct player appears strictly before the first last-resort proxy
         val firstProxyIdx = candidates.indexOfFirst { it.isProxy }

@@ -97,7 +97,7 @@ class PlayerRepository(
     private val helixRepository: HelixRepository,
 ) {
 
-    suspend fun loadStreamPlaylistUrl(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean, deviceIdOverride: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun loadStreamPlaylistUrl(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean, deviceIdOverride: String? = null, playSessionId: String? = null): String = withContext(Dispatchers.IO) {
         val platform = platform?.takeIf { it.isNotBlank() } ?: "web"
         val playerType = playerType?.takeIf { it.isNotBlank() } ?: "site"
         val accessToken = loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity, deviceIdOverride).let { token ->
@@ -108,19 +108,15 @@ class PlayerRepository(
         val signature = accessToken.first
         val token = accessToken.second
         "https://usher.ttvnw.net/api/v2/channel/hls/${channelLogin}.m3u8".toUri().buildUpon().apply {
-            appendQueryParameter("allow_source", "true")
-            appendQueryParameter("allow_audio_only", "true")
-            appendQueryParameter("fast_bread", "true") // low latency
-            appendQueryParameter("include_unavailable", "true")
-            appendQueryParameter("multigroup_video", "false")
-            appendQueryParameter("p", Random.nextInt(9999999).toString())
-            appendQueryParameter("platform", platform)
-            appendQueryParameter("playlist_include_framerate", "true")
-            signature?.let { appendQueryParameter("sig", it) }
-            if (!supportedCodecs.isNullOrBlank()) {
-                appendQueryParameter("supported_codecs", supportedCodecs)
+            for ((key, value) in buildStreamUsherQueryParams(
+                platform = platform,
+                supportedCodecs = supportedCodecs,
+                signature = signature,
+                token = token,
+                playSessionId = playSessionId,
+            )) {
+                appendQueryParameter(key, value)
             }
-            token?.let { appendQueryParameter("token", it) }
         }.build().toString()
     }
 
@@ -2206,11 +2202,41 @@ class PlayerRepository(
 
     companion object {
         /**
+         * Builds the `usher.ttvnw.net` query parameters for a live channel HLS request.
+         * Leaves the main stream untouched when [playSessionId] is null, and appends a fresh
+         * `play_session_id` on backup probes so Twitch isolates replacement sessions from ad breaks.
+         */
+        internal fun buildStreamUsherQueryParams(
+            platform: String,
+            supportedCodecs: String?,
+            signature: String?,
+            token: String?,
+            playSessionId: String? = null,
+            randomP: Int = Random.nextInt(9999999),
+        ): List<Pair<String, String>> = buildList {
+            add("allow_source" to "true")
+            add("allow_audio_only" to "true")
+            add("fast_bread" to "true") // low latency
+            add("include_unavailable" to "true")
+            add("multigroup_video" to "false")
+            add("p" to randomP.toString())
+            if (!playSessionId.isNullOrBlank()) {
+                add("play_session_id" to playSessionId)
+            }
+            add("platform" to platform)
+            add("playlist_include_framerate" to "true")
+            signature?.let { add("sig" to it) }
+            if (!supportedCodecs.isNullOrBlank()) {
+                add("supported_codecs" to supportedCodecs)
+            }
+            token?.let { add("token" to it) }
+        }
+
+        /**
          * Resolves final GQL headers for `streamPlaybackAccessToken`:
-         * - Primary live stream (`deviceIdOverride == null`, `enableIntegrity == false`): omits random `X-Device-Id`
-         *   (matching XtraPlus-Desktop so each channel open does not look like a brand-new unknown device).
-         * - Anonymous backup probes (`deviceIdOverride != null`): attaches the stable session-scoped anonymous
-         *   `X-Device-Id` (VAFT `SignedOutDeviceID` parity).
+         * - Primary live stream & anonymous backup probes (`deviceIdOverride == null`, `enableIntegrity == false`):
+         *   omits `X-Device-Id` (matching XtraPlus-Desktop & TTV-AB v42.0.0+).
+         * - Explicit `deviceIdOverride`: attaches `X-Device-Id` only when explicitly requested.
          */
         internal fun resolveStreamAccessTokenHeaders(
             gqlHeaders: Map<String, String>,

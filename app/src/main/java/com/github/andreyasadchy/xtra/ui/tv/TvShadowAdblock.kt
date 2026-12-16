@@ -1906,7 +1906,6 @@ object TvShadowAdblock {
 
         val codecMismatchCount = java.util.concurrent.atomic.AtomicInteger(0)
         val triedSummary = java.util.concurrent.ConcurrentLinkedQueue<String>()
-        val anonDeviceId = TwitchApiHelper.getAnonymousBackupDeviceId()
 
         val matched = TvAdblockBackupPolicy.probeCandidates(
             candidates = candidates,
@@ -1944,7 +1943,8 @@ object TvShadowAdblock {
                                 proxyPassword = null,
                                 proxyTimeout = null,
                                 enableIntegrity = false,
-                                deviceIdOverride = anonDeviceId,
+                                deviceIdOverride = null,
+                                playSessionId = TwitchApiHelper.generateBackupPlaySessionId(),
                             )
                         }
                     } catch (ce: kotlinx.coroutines.CancellationException) {
