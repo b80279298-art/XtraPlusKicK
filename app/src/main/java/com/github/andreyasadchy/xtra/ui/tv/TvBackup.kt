@@ -649,6 +649,7 @@ object TvBackup {
             if (parsed != null) {
                 restoredAny = true
                 restoredLanguage = parsed[C.UI_LANGUAGE] as? String
+                runCatching { com.github.andreyasadchy.xtra.ui.main.MainViewModel.normalizeUpdatePrefs(appContext) }
                 runCatching { TvEmoteUsage.reload(appContext) }
                 runCatching { onPostPrefsCommit?.invoke(parsed) }
             }

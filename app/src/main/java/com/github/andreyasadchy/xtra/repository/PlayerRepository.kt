@@ -434,20 +434,19 @@ class PlayerRepository(
         }
     }
 
-    suspend fun loadVideoPlaylistUrl(networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, supportedCodecs: String?, enableIntegrity: Boolean): Pair<String, List<String>> = withContext(Dispatchers.IO) {
-        val accessTokenHeaders = if (enableIntegrity) {
-            gqlHeaders
-        } else {
-            gqlHeaders.toMutableMap().apply {
-                put("X-Device-Id", Uuid.random().toHexString())
-            }
-        }
-        val accessToken = try {
+    private suspend fun fetchVodAccessToken(
+        networkLibrary: String?,
+        accessTokenHeaders: Map<String, String>,
+        videoId: String?,
+        platform: String,
+        enableIntegrity: Boolean,
+    ): Pair<String?, String?> {
+        return try {
             val response = graphQLRepository.loadPlaybackAccessToken(
                 networkLibrary = networkLibrary,
                 headers = accessTokenHeaders,
                 vodId = videoId,
-                platform = "web",
+                platform = platform,
                 playerType = "site",
             )
             if (enableIntegrity) {
@@ -462,7 +461,7 @@ class PlayerRepository(
                 networkLibrary = networkLibrary,
                 headers = accessTokenHeaders,
                 videoId = videoId!!,
-                platform = "web",
+                platform = platform,
                 playerType = "site",
             )
             if (enableIntegrity) {
@@ -472,38 +471,118 @@ class PlayerRepository(
                 it.signature to it.value
             }
         }
+    }
+
+    private suspend fun fetchVodUsherCandidate(
+        networkLibrary: String?,
+        accessTokenHeaders: Map<String, String>,
+        videoId: String?,
+        platform: String,
+        supportedCodecs: String?,
+        enableIntegrity: Boolean,
+    ): Pair<String, List<String>> {
+        val accessToken = fetchVodAccessToken(
+            networkLibrary = networkLibrary,
+            accessTokenHeaders = accessTokenHeaders,
+            videoId = videoId,
+            platform = platform,
+            enableIntegrity = enableIntegrity,
+        )
         val signature = accessToken.first
         val token = accessToken.second
-        val backupQualities = mutableListOf<String>()
-        token?.let { value ->
-            val json = try {
-                JSONObject(value)
-            } catch (e: JSONException) {
+        val backupQualities = parseVodRestrictedBitrates(token)
+        val url = "https://usher.ttvnw.net/vod/v2/${videoId}.m3u8".toUri().buildUpon().apply {
+            for ((key, value) in buildVodUsherQueryParams(
+                platform = platform,
+                supportedCodecs = supportedCodecs,
+                signature = signature,
+                token = token,
+            )) {
+                appendQueryParameter(key, value)
+            }
+        }.build().toString()
+        return url to backupQualities
+    }
+
+    private suspend fun fetchVodMasterTextForProbe(url: String): String? {
+        return try {
+            val probeClient = okHttpClient.value.newBuilder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            probeClient.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
+                if (response.isSuccessful) response.body.string() else null
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun loadVideoPlaylistUrl(networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, supportedCodecs: String?, enableIntegrity: Boolean): Pair<String, List<String>> = withContext(Dispatchers.IO) {
+        // Omit X-Device-Id on VOD tokens (Desktop cd52fceb parity): Twitch Usher hashes device_id on
+        // platform=web to A/B-route requests to elastic-weaver (30s progressive IVS manifests).
+        val baseHeaders = resolveVodAccessTokenHeaders(gqlHeaders, enableIntegrity)
+        val webCandidate = fetchVodUsherCandidate(
+            networkLibrary = networkLibrary,
+            accessTokenHeaders = baseHeaders,
+            videoId = videoId,
+            platform = "web",
+            supportedCodecs = supportedCodecs,
+            enableIntegrity = enableIntegrity,
+        )
+        val webMaster = fetchVodMasterTextForProbe(webCandidate.first)
+        if (!isWeaverVodMaster(webMaster)) {
+            return@withContext webCandidate
+        }
+
+        android.util.Log.w("VodPlayback", "Detected elastic-weaver (30s) VOD master on web for $videoId -> falling back to android")
+        val androidAuth = try {
+            fetchVodUsherCandidate(
+                networkLibrary = networkLibrary,
+                accessTokenHeaders = baseHeaders,
+                videoId = videoId,
+                platform = "android",
+                supportedCodecs = supportedCodecs,
+                enableIntegrity = false,
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+        if (androidAuth != null) {
+            val androidMaster = fetchVodMasterTextForProbe(androidAuth.first)
+            if (androidMaster != null && !isWeaverVodMaster(androidMaster)) {
+                return@withContext androidAuth
+            }
+        }
+
+        if (baseHeaders.keys.any { it.equals(C.HEADER_TOKEN, ignoreCase = true) }) {
+            val androidAnon = try {
+                fetchVodUsherCandidate(
+                    networkLibrary = networkLibrary,
+                    accessTokenHeaders = buildAnonymousAndroidVodHeaders(),
+                    videoId = videoId,
+                    platform = "android",
+                    supportedCodecs = supportedCodecs,
+                    enableIntegrity = false,
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
                 null
             }
-            val array = json?.optJSONObject("chansub")?.optJSONArray("restricted_bitrates")
-            if (array != null) {
-                for (i in 0 until array.length()) {
-                    val quality = array.optString(i)
-                    if (!quality.isNullOrBlank()) {
-                        backupQualities.add(quality)
-                    }
+            if (androidAnon != null) {
+                val anonMaster = fetchVodMasterTextForProbe(androidAnon.first)
+                if (anonMaster != null && !isWeaverVodMaster(anonMaster)) {
+                    return@withContext androidAnon
                 }
             }
         }
-        val url = "https://usher.ttvnw.net/vod/v2/${videoId}.m3u8".toUri().buildUpon().apply {
-            appendQueryParameter("allow_source", "true")
-            appendQueryParameter("allow_audio_only", "true")
-            appendQueryParameter("include_unavailable", "true")
-            appendQueryParameter("p", Random.nextInt(9999999).toString())
-            appendQueryParameter("platform", "web")
-            signature?.let { appendQueryParameter("sig", it) }
-            if (!supportedCodecs.isNullOrBlank()) {
-                appendQueryParameter("supported_codecs", supportedCodecs)
-            }
-            token?.let { appendQueryParameter("token", it) }
-        }.build().toString()
-        url to backupQualities
+
+        webCandidate
     }
 
     suspend fun loadClipQualities(networkLibrary: String?, gqlHeaders: Map<String, String>, clipId: String?, supportedCodecs: String?, enableIntegrity: Boolean): List<VideoQuality>? = withContext(Dispatchers.IO) {
@@ -2225,6 +2304,74 @@ class PlayerRepository(
             }
             add("platform" to platform)
             add("playlist_include_framerate" to "true")
+            signature?.let { add("sig" to it) }
+            if (!supportedCodecs.isNullOrBlank()) {
+                add("supported_codecs" to supportedCodecs)
+            }
+            token?.let { add("token" to it) }
+        }
+
+        /**
+         * Resolves GQL headers for `videoPlaybackAccessToken`:
+         * omits `X-Device-Id` whenever integrity mode is off so Twitch Usher does not hash `device_id`
+         * into `elastic-weaver` (30s progressive IVS manifests).
+         */
+        internal fun resolveVodAccessTokenHeaders(
+            gqlHeaders: Map<String, String>,
+            enableIntegrity: Boolean,
+        ): Map<String, String> = if (enableIntegrity) {
+            gqlHeaders
+        } else {
+            gqlHeaders.filterKeys { !it.equals("X-Device-Id", ignoreCase = true) }
+        }
+
+        /** Anonymous Android headers for VOD fallback when authenticated requests still route to Weaver. */
+        internal fun buildAnonymousAndroidVodHeaders(): Map<String, String> =
+            mapOf(C.HEADER_CLIENT_ID to com.github.andreyasadchy.xtra.util.TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID)
+
+        /** True when an Usher VOD master playlist routes through Twitch's 30s progressive `elastic-weaver` cluster. */
+        internal fun isWeaverVodMaster(masterText: String?): Boolean {
+            if (masterText.isNullOrBlank()) return false
+            return masterText.contains("weaver_cluster", ignoreCase = true) ||
+                masterText.contains("elastic-weaver", ignoreCase = true)
+        }
+
+        /** Extracts `chansub.restricted_bitrates` from a Twitch VOD access token payload. */
+        internal fun parseVodRestrictedBitrates(token: String?): List<String> {
+            val backupQualities = mutableListOf<String>()
+            token?.let { value ->
+                val json = try {
+                    JSONObject(value)
+                } catch (_: JSONException) {
+                    null
+                }
+                val array = json?.optJSONObject("chansub")?.optJSONArray("restricted_bitrates")
+                if (array != null) {
+                    for (i in 0 until array.length()) {
+                        val quality = array.optString(i)
+                        if (!quality.isNullOrBlank()) {
+                            backupQualities.add(quality)
+                        }
+                    }
+                }
+            }
+            return backupQualities
+        }
+
+        /** Builds `usher.ttvnw.net/vod/v2` query parameters for the requested [platform] (`web` or `android`). */
+        internal fun buildVodUsherQueryParams(
+            platform: String,
+            supportedCodecs: String?,
+            signature: String?,
+            token: String?,
+            randomP: Int = Random.nextInt(9999999),
+        ): List<Pair<String, String>> = buildList {
+            val cleanPlatform = platform.trim().ifEmpty { "web" }
+            add("allow_source" to "true")
+            add("allow_audio_only" to "true")
+            add("include_unavailable" to "true")
+            add("p" to randomP.toString())
+            add("platform" to cleanPlatform)
             signature?.let { add("sig" to it) }
             if (!supportedCodecs.isNullOrBlank()) {
                 add("supported_codecs" to supportedCodecs)

@@ -242,11 +242,19 @@ object TvChangelog {
         }
     }
 
-    private fun resolveReleasesListUrl(context: Context): String {
-        val configured = context.prefs().getString(C.UPDATE_URL, null)?.trim()
-        if (configured.isNullOrBlank()) return DEFAULT_RELEASES_URL
-        return configured.replace(Regex("""/releases(?:/latest)?(?:\?.*)?$"""), "/releases?per_page=25")
+    internal fun clearCache(context: Context) {
+        memoryCache = null
+        context.prefs().edit { remove(PREF_CHANGELOG_CACHE) }
     }
+
+    internal fun resolveReleasesListUrl(configuredUrl: String?): String {
+        val migrated = MainViewModel.migrateLegacyUpdateUrl(configuredUrl)
+        if (migrated.isNullOrBlank()) return DEFAULT_RELEASES_URL
+        return migrated.replace(Regex("""/releases(?:/latest)?(?:\?.*)?$"""), "/releases?per_page=25")
+    }
+
+    private fun resolveReleasesListUrl(context: Context): String =
+        resolveReleasesListUrl(context.prefs().getString(C.UPDATE_URL, null))
 
     internal suspend fun fetchFreshEntries(context: Context): List<Entry>? = withContext(Dispatchers.IO) {
         runCatching {

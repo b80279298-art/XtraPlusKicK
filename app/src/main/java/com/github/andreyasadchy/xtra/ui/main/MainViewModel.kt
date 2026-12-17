@@ -41,6 +41,7 @@ import com.github.andreyasadchy.xtra.util.NetworkUtils
 import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.UpdateInstallHelper
+import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1281,6 +1282,38 @@ class MainViewModel(
         /** Public proxy of nadeko, in the default list since 1.2.9. */
         const val NADEKO_PROXY = "twitch-al.nadeko.net/live/\$channel"
 
+        /** Canonical GitHub releases URL for XtraPlus. */
+        const val DEFAULT_UPDATE_URL = "https://api.github.com/repos/razeNFR/XtraPlus/releases/latest"
+
+        private val LEGACY_UPDATE_REPO_REGEX = Regex(
+            """api\.github\.com/repos/(?:crackededed/Xtra|andreyasadchy/Xtra|razeNFR/XtraATV)/""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * Migrates known legacy Xtra / XtraATV GitHub release URLs (`crackededed/Xtra`, `andreyasadchy/Xtra`,
+         * `razeNFR/XtraATV`) to `razeNFR/XtraPlus`, leaving custom user fork URLs untouched.
+         */
+        fun migrateLegacyUpdateUrl(url: String?): String? {
+            val trimmed = url?.trim() ?: return null
+            if (trimmed.isEmpty()) return trimmed
+            return trimmed.replace(LEGACY_UPDATE_REPO_REGEX, "api.github.com/repos/razeNFR/XtraPlus/")
+        }
+
+        /**
+         * Persists migration of a legacy `update_url` preference to `razeNFR/XtraPlus` and clears any stale
+         * cached changelog entries fetched from the old repository (e.g. after restoring an upstream Xtra backup).
+         */
+        fun normalizeUpdatePrefs(context: Context) {
+            val prefs = context.prefs()
+            val current = prefs.getString(C.UPDATE_URL, null) ?: return
+            val migrated = migrateLegacyUpdateUrl(current) ?: return
+            if (migrated != current) {
+                prefs.edit { putString(C.UPDATE_URL, migrated) }
+                com.github.andreyasadchy.xtra.ui.tv.TvChangelog.clearCache(context)
+            }
+        }
+
         /** True when the release [remoteVersion] on GitHub is newer than the installed [installedVersion]. */
         fun isNewerVersion(remoteVersion: String?, installedVersion: String = com.github.andreyasadchy.xtra.BuildConfig.VERSION_NAME): Boolean {
             if (remoteVersion.isNullOrBlank()) return false
@@ -1302,6 +1335,10 @@ class MainViewModel(
                 .trim()
                 .removePrefix("v")
                 .removeSuffix("-DEBUG")
+            // Never treat a non-numeric rolling tag (e.g. upstream "Latest") as newer than a versioned build
+            if (cleanRemote.equals("latest", ignoreCase = true) || (!local.isNullOrEmpty() && remote.isNullOrEmpty())) {
+                return false
+            }
             val cleanLocal = installedVersion.trim().removePrefix("v").removeSuffix("-DEBUG")
             return cleanRemote != cleanLocal
         }
@@ -1313,10 +1350,9 @@ class MainViewModel(
             val notes: String?,
         )
 
-        /** Rewrites GitHub `/releases/latest` URLs to `/releases?per_page=15` (and migrates legacy XtraATV URL to XtraPlus) so missed intermediate release notes can be shown. */
+        /** Rewrites GitHub `/releases/latest` URLs to `/releases?per_page=15` (and migrates legacy Xtra/XtraATV URLs to XtraPlus) so missed intermediate release notes can be shown. */
         fun resolveUpdateRequestUrl(url: String): String =
-            url.trim()
-                .replace("api.github.com/repos/razeNFR/XtraATV/", "api.github.com/repos/razeNFR/XtraPlus/", ignoreCase = true)
+            (migrateLegacyUpdateUrl(url) ?: url.trim())
                 .replace(Regex("""/releases/latest/?$"""), "/releases?per_page=15")
 
         /** Parses either a GitHub `/releases` JSON array or a single `/releases/latest` JSON object and concatenates all newer release notes. */
