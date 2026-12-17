@@ -9900,10 +9900,20 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     private var loadingPicture: android.widget.ImageView? = null
+    private var loadingPictureTimeoutAction: Runnable? = null
+
+    private fun cancelLoadingPictureTimeout() {
+        loadingPictureTimeoutAction?.let { action ->
+            loadingPicture?.removeCallbacks(action)
+            _binding?.playerLayout?.removeCallbacks(action)
+        }
+        loadingPictureTimeoutAction = null
+    }
 
     private fun showLoadingPicture() {
         val picture = pendingLoadingPicture ?: return
         pendingLoadingPicture = null
+        cancelLoadingPictureTimeout()
         streamFirstFrameRendered = false
         val context = requireContext()
         val image = android.widget.ImageView(context).apply {
@@ -9923,15 +9933,30 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             loadingPicture === image && view != null
         }
         // never kept for long: an error or the sound only mode has no first picture
-        image.postDelayed({ hideLoadingPicture() }, 20_000L)
+        val timeoutAction = Runnable {
+            if (loadingPicture === image) {
+                hideLoadingPicture(fromTimeout = true)
+            }
+        }
+        loadingPictureTimeoutAction = timeoutAction
+        image.postDelayed(timeoutAction, 20_000L)
     }
 
     /** The first picture of the video is on screen: the picture of the stream fades away and HUD auto-hide timers start. */
-    protected fun hideLoadingPicture() {
+    protected fun hideLoadingPicture(fromTimeout: Boolean = false) {
+        cancelLoadingPictureTimeout()
+        if (fromTimeout && tvOfflineScreenActive) {
+            loadingPicture?.let { image ->
+                loadingPicture = null
+                switchFrameListener = null
+                (image.parent as? ViewGroup)?.removeView(image)
+            }
+            return
+        }
         val wasFirst = !streamFirstFrameRendered
         streamFirstFrameRendered = true
         switchFrameListener = null
-        if (tvOfflineScreenActive) {
+        if (shouldDismissOfflineOverlayOnHideLoadingPicture(fromTimeout, tvOfflineScreenActive)) {
             hideTvOfflineOverlay()
         }
         loadingPicture?.let { image ->
@@ -11004,6 +11029,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             tvOfflineChannelLogin = login
             streamOfflineReceived = true
             _binding?.bufferingIndicator?.isVisible = false
+            cancelLoadingPictureTimeout()
             loadingPicture?.let { img ->
                 loadingPicture = null
                 switchFrameListener = null
@@ -11949,6 +11975,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         tvPollView = null
         tvStreamEndNextTarget = null
         tvStreamEndBannerView = null
+        cancelLoadingPictureTimeout()
         hideTvOfflineOverlay(immediate = true)
         tvOledProtectionActive = false
         tvStatsFreeMoving = false
@@ -12114,5 +12141,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         fun resolvePipAspectRatioPair(isPortraitFullscreen: Boolean): Pair<Int, Int> {
             return if (isPortraitFullscreen) 9 to 16 else 16 to 9
         }
+
+        /**
+         * Returns true only when [hideLoadingPicture] was triggered by real playback rendering (never from
+         * the 20s loading-picture safety timeout) while the TV offline overlay is active.
+         */
+        internal fun shouldDismissOfflineOverlayOnHideLoadingPicture(
+            fromTimeout: Boolean,
+            tvOfflineScreenActive: Boolean,
+        ): Boolean = !fromTimeout && tvOfflineScreenActive
     }
 }

@@ -2361,26 +2361,32 @@ class ExoPlayerService : BasePlaybackService() {
                                 }
                             )
                             setLoadErrorHandlingPolicy(
-                                if (useShadowAdblock) {
-                                    object : DefaultLoadErrorHandlingPolicy(6) {
-                                        override fun getRetryDelayMsFor(
-                                            loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo,
-                                        ): Long {
-                                            val httpErr = loadErrorInfo.exception as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-                                            if (httpErr?.responseCode == 403) {
-                                                return androidx.media3.common.C.TIME_UNSET
-                                            }
-                                            return super.getRetryDelayMsFor(loadErrorInfo)
-                                        }
+                                object : DefaultLoadErrorHandlingPolicy(
+                                    if (!useShadowAdblock && (useCustomProxy || proxyMultivariantPlaylist || proxyMainMediaPlaylist)) {
+                                        1
+                                    } else {
+                                        6
                                     }
-                                } else {
-                                    DefaultLoadErrorHandlingPolicy(
-                                        if (useCustomProxy || proxyMultivariantPlaylist || proxyMainMediaPlaylist) {
-                                            1
-                                        } else {
-                                            6
+                                ) {
+                                    override fun getRetryDelayMsFor(
+                                        loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo,
+                                    ): Long {
+                                        val httpErr = loadErrorInfo.exception as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                                        if (useShadowAdblock && httpErr?.responseCode == 403) {
+                                            return androidx.media3.common.C.TIME_UNSET
                                         }
-                                    )
+                                        if (httpErr != null && shouldFailFastOnOfflineManifest404(
+                                                responseCode = httpErr.responseCode,
+                                                requestUrl = loadErrorInfo.loadEventInfo.uri.toString(),
+                                                isManifest = loadErrorInfo.mediaLoadData.dataType == androidx.media3.common.C.DATA_TYPE_MANIFEST,
+                                                streamPictureShown = streamPictureShown,
+                                                isCustomProxy = useCustomProxy,
+                                            )
+                                        ) {
+                                            return androidx.media3.common.C.TIME_UNSET
+                                        }
+                                        return super.getRetryDelayMsFor(loadErrorInfo)
+                                    }
                                 }
                             )
                         }.createMediaSource(
@@ -7538,6 +7544,24 @@ class ExoPlayerService : BasePlaybackService() {
                 .coerceAtMost(maxAllowedTip)
             val target = maxOf(playlistEdge, bufferedEdge).coerceAtMost(maxAllowedTip)
             return target.takeIf { it > safeCurrent + LIVE_SYNC_MIN_GAIN_MS }
+        }
+
+        /**
+         * Returns true when a manifest HTTP 404 means the Twitch channel is already offline at stream open
+         * (initial `usher.ttvnw.net` channel playlist before any frame rendered), so ExoPlayer should
+         * fail fast to the offline screen instead of retrying 6 times (~10–15 s).
+         * Never short-circuits media segment 404s, custom proxies, or 404s on an already-playing live stream.
+         */
+        internal fun shouldFailFastOnOfflineManifest404(
+            responseCode: Int,
+            requestUrl: String?,
+            isManifest: Boolean,
+            streamPictureShown: Boolean,
+            isCustomProxy: Boolean,
+        ): Boolean {
+            if (responseCode != 404 || !isManifest || streamPictureShown || isCustomProxy) return false
+            val lower = requestUrl?.lowercase() ?: return false
+            return lower.contains("usher.ttvnw.net/") && lower.contains("/channel/hls/")
         }
     }
 }
