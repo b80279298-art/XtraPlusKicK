@@ -117,14 +117,12 @@ class Release1426FeaturesTest {
 
     @Test
     fun landscapeChatExpansion_widensNarrowTabletChatWithoutShrinkingWideChat() {
-        // Tablet 1280px wide with narrow 260px chat -> expands to ~711px
         val expanded = PlayerFragment.computeExpandedLandscapeChatWidth(
             containerWidthPx = 1280,
             baseChatWidthPx = 260,
         )
         assertEquals(711, expanded)
 
-        // If user already set an extra-wide 800px chat -> never shrinks below user's base width
         val preserved = PlayerFragment.computeExpandedLandscapeChatWidth(
             containerWidthPx = 1280,
             baseChatWidthPx = 800,
@@ -132,19 +130,21 @@ class Release1426FeaturesTest {
         assertEquals(800, preserved)
     }
 
-    // --- Feature 6: Mobile Portrait Center Buttons + Live -30 DVR Rewind ---
+    // --- Feature 6: Mobile Side Seek Text + YouTube Double-Tap Seek + Live -30 DVR ---
 
     @Test
-    fun mobileCenterButtons_compactInPortraitSplitAndFullInLandscape() {
+    fun mobileSideSeekLayout_compactAndOffsetInPortraitSplitAndFullInLandscape() {
         val portrait = PlayerFragment.resolveMobileCenterButtonSizesDp(isPortraitSplit = true)
         assertEquals(44, portrait.playPauseDp)
-        assertEquals(38, portrait.seekDp)
-        assertEquals(26, portrait.seekMarginDp)
+        assertEquals(32, portrait.seekHeightDp)
+        assertEquals(16, portrait.seekMarginDp)
+        assertEquals(12f, portrait.seekOffsetYDp, 0.01f)
 
         val landscape = PlayerFragment.resolveMobileCenterButtonSizesDp(isPortraitSplit = false)
         assertEquals(56, landscape.playPauseDp)
-        assertEquals(52, landscape.seekDp)
-        assertEquals(42, landscape.seekMarginDp)
+        assertEquals(40, landscape.seekHeightDp)
+        assertEquals(44, landscape.seekMarginDp)
+        assertEquals(0f, landscape.seekOffsetYDp, 0.01f)
     }
 
     @Test
@@ -154,6 +154,47 @@ class Release1426FeaturesTest {
         assertEquals(30L, PlayerFragment.resolveLiveDvrRewindSeconds(20L))
         assertEquals(30L, PlayerFragment.resolveLiveDvrRewindSeconds(30L))
         assertEquals(60L, PlayerFragment.resolveLiveDvrRewindSeconds(60L))
+    }
+
+    @Test
+    fun doubleTapSeekZone_splitsLeftCenterRightCleanly() {
+        assertEquals(-1, PlayerFragment.resolveDoubleTapSeekZone(100f, 1000f))
+        assertEquals(-1, PlayerFragment.resolveDoubleTapSeekZone(349f, 1000f))
+        assertEquals(0, PlayerFragment.resolveDoubleTapSeekZone(350f, 1000f))
+        assertEquals(0, PlayerFragment.resolveDoubleTapSeekZone(500f, 1000f))
+        assertEquals(0, PlayerFragment.resolveDoubleTapSeekZone(650f, 1000f))
+        assertEquals(1, PlayerFragment.resolveDoubleTapSeekZone(651f, 1000f))
+        assertEquals(1, PlayerFragment.resolveDoubleTapSeekZone(950f, 1000f))
+    }
+
+    @Test
+    fun doubleTapSeek_allowedOnMobileVodAndLiveLeftOnlyAtLiveEdge() {
+        // VOD: both left and right allowed on mobile
+        assertTrue(PlayerFragment.canDoubleTapSeek(false, true, false, false, false, false, false, -1))
+        assertTrue(PlayerFragment.canDoubleTapSeek(false, true, false, false, false, false, false, 1))
+        // Live with DVR at live edge: left allowed, right blocked
+        assertTrue(PlayerFragment.canDoubleTapSeek(false, true, false, false, true, true, false, -1))
+        assertFalse(PlayerFragment.canDoubleTapSeek(false, true, false, false, true, true, false, 1))
+        // Live with DVR rewound behind live: both allowed
+        assertTrue(PlayerFragment.canDoubleTapSeek(false, true, false, false, true, true, true, 1))
+        // TV, center zone, zoomed video, or live without timeline -> blocked
+        assertFalse(PlayerFragment.canDoubleTapSeek(true, true, false, false, false, false, false, -1))
+        assertFalse(PlayerFragment.canDoubleTapSeek(false, true, false, false, false, false, false, 0))
+        assertFalse(PlayerFragment.canDoubleTapSeek(false, true, false, true, false, false, false, -1))
+        assertFalse(PlayerFragment.canDoubleTapSeek(false, true, false, false, true, false, false, -1))
+    }
+
+    @Test
+    fun sideSeekAndDoubleTapDeltaFormatting_handlesSecondsAndMinutes() {
+        assertEquals("« -10", PlayerFragment.formatSideSeekLabel(10L, isForward = false))
+        assertEquals("« -30", PlayerFragment.formatSideSeekLabel(30L, isForward = false))
+        assertEquals("+10 »", PlayerFragment.formatSideSeekLabel(10L, isForward = true))
+
+        assertEquals("« -10 s", PlayerFragment.formatDoubleTapSeekDelta(10L, isForward = false))
+        assertEquals("+20 s »", PlayerFragment.formatDoubleTapSeekDelta(20L, isForward = true))
+        assertEquals("« -1 min", PlayerFragment.formatDoubleTapSeekDelta(60L, isForward = false))
+        assertEquals("+1 min 30 s »", PlayerFragment.formatDoubleTapSeekDelta(90L, isForward = true))
+        assertEquals("« -2 min 10 s", PlayerFragment.formatDoubleTapSeekDelta(130L, isForward = false))
     }
 
     // --- Feature 7: Responsive Seekbar Preview Thumbnails ---

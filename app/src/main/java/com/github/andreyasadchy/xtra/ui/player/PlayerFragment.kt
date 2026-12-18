@@ -364,6 +364,144 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         return getTotalDuration()?.takeIf { it > 0L } ?: 0L
     }
 
+    private var doubleTapSeekDirection = 0
+    private var doubleTapSeekAccumulatedSec = 0L
+    private var doubleTapSeekPendingLiveDvr = false
+    private var lastDoubleTapComboUpTime = -1L
+    private val doubleTapSeekCommitRunnable = Runnable { commitAndHideDoubleTapSeek(commitLiveDvr = true) }
+
+    private fun isDoubleTapSeekSupported(zone: Int): Boolean {
+        val serviceType = playbackService?.type ?: return false
+        return canDoubleTapSeek(
+            isTv = isTv,
+            isMaximized = isMaximized,
+            isCastActive = isCasting || playbackService?.castActive == true,
+            isZoomed = isFreeZoomEnabled() && videoZoomTransform.isZoomed,
+            isLiveStream = serviceType == BasePlaybackService.STREAM,
+            hasLiveTimeline = isTvLiveTimeline(),
+            isRewoundBehindLive = isRewoundBehindLiveOnStream(),
+            zone = zone,
+        )
+    }
+
+    private fun triggerMobileDoubleTapSeek(zone: Int): Boolean {
+        val b = _binding ?: return false
+        val ctx = context ?: return false
+        if (!isDoubleTapSeekSupported(zone)) return false
+        cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
+
+        val isLive = playbackService?.type == BasePlaybackService.STREAM
+        val expVod = isExperimentalVodActive()
+        val stepSec = if (zone < 0) {
+            val configured = ctx.prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+            if (isLive && !expVod) resolveLiveDvrRewindSeconds(configured) else configured
+        } else {
+            ctx.prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+        }
+
+        if (isLive && !expVod && zone < 0) {
+            val uptime = getStreamUptime()
+            if (uptime == null || uptime <= LIVE_EDGE_MS) {
+                return false
+            }
+        }
+
+        if (doubleTapSeekDirection != zone) {
+            doubleTapSeekDirection = zone
+            doubleTapSeekAccumulatedSec = 0L
+            doubleTapSeekPendingLiveDvr = false
+        }
+        doubleTapSeekAccumulatedSec += stepSec
+
+        if (isLive) {
+            if (expVod) {
+                val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
+                if (edge > 0L) {
+                    val cur = (getCurrentPosition() ?: edge).coerceIn(0L, edge)
+                    val deltaMs = (if (zone < 0) -stepSec else stepSec) * 1000L
+                    commitMobileLiveSeek((cur + deltaMs).coerceIn(0L, edge))
+                }
+            } else if (zone < 0) {
+                // Coalesce consecutive left taps on live (-30 s -> -1 min -> -1 min 30 s) before switching to Live DVR once.
+                doubleTapSeekPendingLiveDvr = true
+            } else {
+                val uptime = getStreamUptime()
+                if (uptime != null && uptime > 0L) {
+                    val shiftBehindMs = (playbackService as? ExoPlayerService)?.getLiveTimeShiftBehindMs() ?: 0L
+                    val cur = (uptime - shiftBehindMs).coerceIn(0L, uptime)
+                    commitMobileLiveSeek((cur + stepSec * 1000L).coerceAtMost(uptime))
+                }
+            }
+        } else {
+            if (zone < 0) rewind() else fastForward()
+        }
+
+        val overlayWidth = (b.playerLayout.width * 0.42f).toInt().coerceAtLeast((120 * resources.displayMetrics.density).toInt())
+        val activeOverlay = if (zone < 0) b.doubleTapSeekLeft else b.doubleTapSeekRight
+        val inactiveOverlay = if (zone < 0) b.doubleTapSeekRight else b.doubleTapSeekLeft
+        val activeText = if (zone < 0) b.doubleTapSeekLeftText else b.doubleTapSeekRightText
+
+        inactiveOverlay.animate().cancel()
+        inactiveOverlay.visibility = View.GONE
+        inactiveOverlay.alpha = 0f
+
+        if (activeOverlay.layoutParams.width != overlayWidth) {
+            activeOverlay.updateLayoutParams { width = overlayWidth }
+        }
+        activeText.text = formatDoubleTapSeekDelta(doubleTapSeekAccumulatedSec, isForward = zone > 0)
+        activeOverlay.animate().cancel()
+        if (activeOverlay.visibility != View.VISIBLE) {
+            activeOverlay.alpha = 0f
+            activeOverlay.visibility = View.VISIBLE
+        }
+        activeOverlay.animate().alpha(1f).setDuration(110L).start()
+        activeText.animate().cancel()
+        activeText.scaleX = 0.92f
+        activeText.scaleY = 0.92f
+        activeText.animate().scaleX(1f).scaleY(1f).setDuration(130L).start()
+
+        b.dragView.removeCallbacks(doubleTapSeekCommitRunnable)
+        b.dragView.postDelayed(doubleTapSeekCommitRunnable, DOUBLE_TAP_SEEK_WINDOW_MS)
+        return true
+    }
+
+    private fun commitAndHideDoubleTapSeek(commitLiveDvr: Boolean = true) {
+        val b = _binding
+        b?.dragView?.removeCallbacks(doubleTapSeekCommitRunnable)
+        val pendingDvr = doubleTapSeekPendingLiveDvr
+        val totalSec = doubleTapSeekAccumulatedSec
+        val dir = doubleTapSeekDirection
+        doubleTapSeekDirection = 0
+        doubleTapSeekAccumulatedSec = 0L
+        doubleTapSeekPendingLiveDvr = false
+
+        b?.let { binding ->
+            listOf(binding.doubleTapSeekLeft, binding.doubleTapSeekRight).forEach { overlay ->
+                if (overlay.isVisible) {
+                    overlay.animate().cancel()
+                    overlay.animate()
+                        .alpha(0f)
+                        .setDuration(180L)
+                        .withEndAction {
+                            if (_binding != null && doubleTapSeekDirection == 0) {
+                                overlay.visibility = View.GONE
+                            }
+                        }
+                        .start()
+                }
+            }
+        }
+
+        if (commitLiveDvr && pendingDvr && dir < 0 && totalSec > 0L) {
+            val uptime = getStreamUptime()
+            if (uptime != null && uptime > LIVE_EDGE_MS) {
+                val shiftBehindMs = (playbackService as? ExoPlayerService)?.getLiveTimeShiftBehindMs() ?: 0L
+                val cur = (uptime - shiftBehindMs).coerceIn(0L, uptime)
+                commitMobileLiveSeek((cur - totalSec * 1000L).coerceAtLeast(0L))
+            }
+        }
+    }
+
     private fun applyVideoZoom(transform: VideoZoomMath.Transform, showBadge: Boolean) {
         val b = _binding ?: return
         videoZoomTransform = transform
@@ -912,12 +1050,22 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             val moveFreely = requireContext().prefs().getBoolean(C.PLAYER_MOVE_FREELY, false)
             val doubleTap = requireContext().prefs().getBoolean(C.PLAYER_DOUBLE_TAP, true) && !requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)
             fun wantsDoubleTap(): Boolean =
-                (doubleTap && !isPortrait) || (isFreeZoomEnabled() && videoZoomTransform.isZoomed)
+                (doubleTap && !isPortrait) ||
+                    (isFreeZoomEnabled() && videoZoomTransform.isZoomed) ||
+                    isDoubleTapSeekSupported(-1) ||
+                    isDoubleTapSeekSupported(1)
 
             val controllerTapDetector = GestureDetector(
                 requireContext(),
                 object : GestureDetector.SimpleOnGestureListener() {
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
+                        if (!isTv && doubleTapSeekDirection != 0) {
+                            val zone = resolveDoubleTapSeekZone(e.x, playerLayout.width.toFloat())
+                            if (zone == doubleTapSeekDirection && triggerMobileDoubleTapSeek(zone)) {
+                                lastDoubleTapComboUpTime = e.eventTime
+                                return true
+                            }
+                        }
                         return if (!wantsDoubleTap()) {
                             val visible = playerControls.root.isVisible
                             if (visible) {
@@ -937,6 +1085,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     }
 
                     override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                        if (lastDoubleTapComboUpTime >= 0L && e.eventTime == lastDoubleTapComboUpTime) {
+                            lastDoubleTapComboUpTime = -1L
+                            return true
+                        }
                         return if (wantsDoubleTap()) {
                             val visible = playerControls.root.isVisible
                             if (visible) {
@@ -959,6 +1111,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                         if (isFreeZoomEnabled() && videoZoomTransform.isZoomed) {
                             resetVideoZoom(animate = true)
                             return true
+                        }
+                        if (!isTv) {
+                            val zone = resolveDoubleTapSeekZone(e.x, playerLayout.width.toFloat())
+                            if (zone != 0 && triggerMobileDoubleTapSeek(zone)) {
+                                return true
+                            }
                         }
                         return if (doubleTap && !isPortrait && isMaximized) {
                             if (chatLayout.isVisible) {
@@ -1435,7 +1593,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     showController(force = true)
                     playPause()
                 }
-                rewind.text = (requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull() ?: 10).toString()
+                val initialRewindSec = requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+                rewind.text = formatSideSeekLabel(initialRewindSec, isForward = false)
                 rewind.setOnClickListener {
                     showController(force = true)
                     if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
@@ -1459,7 +1618,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                         rewind()
                     }
                 }
-                fastForward.text = (requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull() ?: 10).toString()
+                val initialForwardSec = requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+                fastForward.text = formatSideSeekLabel(initialForwardSec, isForward = true)
                 fastForward.setOnClickListener {
                     showController(force = true)
                     if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
@@ -2429,7 +2589,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 infoLp.addRule(android.widget.RelativeLayout.BELOW, R.id.topLeftLayout)
                 infoLp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
                 infoLp.marginStart = (12f * density).toInt()
-                infoLp.topMargin = (4f * density).toInt()
+                infoLp.topMargin = (2f * density).toInt()
                 infoLp.bottomMargin = 0
             } else {
                 infoLp.removeRule(android.widget.RelativeLayout.BELOW)
@@ -2461,10 +2621,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     /**
-     * Mobile only: scales down center Play/Pause and -/+ seek buttons in standard portrait split mode
-     * (16:9 video box at top) and anchors rewind/forward symmetrically next to Play/Pause so they look
-     * proportional and never overlap the left streamInfo quality pill (1080p). Landscape and vertical
-     * fullscreen keep full 56dp / 52dp sizing. Zero impact on Android TV.
+     * Mobile only: scales Play/Pause and side seek text labels (« -10 / +10 » / « -30) cleanly for
+     * standard portrait split vs landscape / vertical fullscreen. Side seek labels always anchor to
+     * screen edges (never to playPause), so hiding Pause on Live streams never shifts « -30 out of place,
+     * and portrait translationY clears top streamInfo pills (viewers / 1440p60). Zero impact on Android TV.
      */
     private fun applyMobileCenterButtonSizing() {
         if (isTv) return
@@ -2485,49 +2645,42 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             btn.setPadding(playPadPx, playPadPx, playPadPx, playPadPx)
         }
 
-        val seekSizePx = (spec.seekDp * density).toInt()
-        val seekPadBottomPx = (spec.seekPaddingBottomDp * density).toInt()
+        val seekHeightPx = (spec.seekHeightDp * density).toInt()
+        val seekPadHPx = (spec.seekPaddingHorizontalDp * density).toInt()
+        val seekEdgeMarginPx = (spec.seekMarginDp * density).toInt()
+        val seekOffsetY = spec.seekOffsetYDp * density
+
         b.playerControls.rewind.let { btn ->
             val lp = btn.layoutParams as? android.widget.RelativeLayout.LayoutParams
             if (lp != null) {
-                lp.width = seekSizePx
-                lp.height = seekSizePx
-                if (portraitSplit) {
-                    lp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
-                    lp.addRule(android.widget.RelativeLayout.START_OF, R.id.playPause)
-                    lp.marginStart = 0
-                    lp.marginEnd = (spec.seekMarginDp * density).toInt()
-                } else {
-                    lp.removeRule(android.widget.RelativeLayout.START_OF)
-                    lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
-                    lp.marginStart = (spec.seekMarginDp * density).toInt()
-                    lp.marginEnd = 0
-                }
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.height = seekHeightPx
+                lp.removeRule(android.widget.RelativeLayout.START_OF)
+                lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                lp.addRule(android.widget.RelativeLayout.CENTER_VERTICAL)
+                lp.marginStart = seekEdgeMarginPx
+                lp.marginEnd = 0
                 btn.layoutParams = lp
             }
-            btn.setPadding(0, 0, 0, seekPadBottomPx)
+            btn.translationY = seekOffsetY
+            btn.setPadding(seekPadHPx, 0, seekPadHPx, 0)
             btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, spec.seekTextSp)
         }
 
         b.playerControls.fastForward.let { btn ->
             val lp = btn.layoutParams as? android.widget.RelativeLayout.LayoutParams
             if (lp != null) {
-                lp.width = seekSizePx
-                lp.height = seekSizePx
-                if (portraitSplit) {
-                    lp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
-                    lp.addRule(android.widget.RelativeLayout.END_OF, R.id.playPause)
-                    lp.marginStart = (spec.seekMarginDp * density).toInt()
-                    lp.marginEnd = 0
-                } else {
-                    lp.removeRule(android.widget.RelativeLayout.END_OF)
-                    lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
-                    lp.marginStart = 0
-                    lp.marginEnd = (spec.seekMarginDp * density).toInt()
-                }
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.height = seekHeightPx
+                lp.removeRule(android.widget.RelativeLayout.END_OF)
+                lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
+                lp.addRule(android.widget.RelativeLayout.CENTER_VERTICAL)
+                lp.marginStart = 0
+                lp.marginEnd = seekEdgeMarginPx
                 btn.layoutParams = lp
             }
-            btn.setPadding(0, 0, 0, seekPadBottomPx)
+            btn.translationY = seekOffsetY
+            btn.setPadding(seekPadHPx, 0, seekPadHPx, 0)
             btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, spec.seekTextSp)
         }
     }
@@ -3926,10 +4079,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (isExperimentalVodActive()) {
             val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
             if (edge > 0L) {
-                controls.rewind.text = configuredRewindSec.toString()
+                controls.rewind.text = formatSideSeekLabel(configuredRewindSec, isForward = false)
                 controls.rewind.visibility = View.VISIBLE
                 val rewound = isRewoundBehindLiveOnStream()
-                controls.fastForward.text = configuredForwardSec.toString()
+                controls.fastForward.text = formatSideSeekLabel(configuredForwardSec, isForward = true)
                 controls.fastForward.visibility = if (rewound) View.VISIBLE else View.GONE
             } else {
                 controls.rewind.visibility = View.GONE
@@ -3940,10 +4093,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val uptime = getStreamUptime()
         if (uptime != null && uptime > LIVE_EDGE_MS) {
             val liveRewindSec = resolveLiveDvrRewindSeconds(configuredRewindSec)
-            controls.rewind.text = liveRewindSec.toString()
+            controls.rewind.text = formatSideSeekLabel(liveRewindSec, isForward = false)
             controls.rewind.visibility = View.VISIBLE
             val rewound = isRewoundBehindLiveOnStream()
-            controls.fastForward.text = configuredForwardSec.toString()
+            controls.fastForward.text = formatSideSeekLabel(configuredForwardSec, isForward = true)
             controls.fastForward.visibility = if (rewound) View.VISIBLE else View.GONE
         } else {
             controls.rewind.visibility = View.GONE
@@ -11356,6 +11509,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     override fun onStop() {
         super.onStop()
         cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
+        commitAndHideDoubleTapSeek(commitLiveDvr = false)
         if (!isTv && isMobileScrubbing) {
             seekPreview?.hide()
             setMobileScrubHudHidden(false)
@@ -12324,6 +12478,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     override fun onDestroyView() {
         cancelOrEndHoldFor2xSpeed(restoreSpeed = false)
+        commitAndHideDoubleTapSeek(commitLiveDvr = false)
+        lastDoubleTapComboUpTime = -1L
         wasHold2xGesture = false
         isChatInputFocused = false
         isMobileScrubbing = false
@@ -12623,35 +12779,38 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         internal data class CenterButtonSpec(
             val playPauseDp: Int,
             val playPausePaddingDp: Int,
-            val seekDp: Int,
-            val seekPaddingBottomDp: Int,
+            val seekHeightDp: Int,
+            val seekPaddingHorizontalDp: Int,
             val seekTextSp: Float,
             val seekMarginDp: Int,
+            val seekOffsetYDp: Float,
         )
 
         /**
-         * Mobile center button proportions: compact (44dp / 38dp, anchored 26dp from Play/Pause) in standard
-         * portrait split mode so they fit neatly inside the 16:9 box and clear the left 1080p quality pill;
-         * standard (56dp / 52dp, 42dp edge margins) in landscape and vertical fullscreen.
+         * Mobile center Play/Pause and side seek text (« -10 / +10 » / « -30) proportions:
+         * compact & shifted cleanly below top pills (+12dp) in standard portrait split mode;
+         * vertically centered with generous 44dp edge margins in landscape and vertical fullscreen.
          */
         internal fun resolveMobileCenterButtonSizesDp(isPortraitSplit: Boolean): CenterButtonSpec {
             return if (isPortraitSplit) {
                 CenterButtonSpec(
                     playPauseDp = 44,
                     playPausePaddingDp = 8,
-                    seekDp = 38,
-                    seekPaddingBottomDp = 11,
-                    seekTextSp = 8.5f,
-                    seekMarginDp = 26,
+                    seekHeightDp = 32,
+                    seekPaddingHorizontalDp = 10,
+                    seekTextSp = 13.5f,
+                    seekMarginDp = 16,
+                    seekOffsetYDp = 12f,
                 )
             } else {
                 CenterButtonSpec(
                     playPauseDp = 56,
                     playPausePaddingDp = 10,
-                    seekDp = 52,
-                    seekPaddingBottomDp = 16,
-                    seekTextSp = 9.5f,
-                    seekMarginDp = 42,
+                    seekHeightDp = 40,
+                    seekPaddingHorizontalDp = 12,
+                    seekTextSp = 15f,
+                    seekMarginDp = 44,
+                    seekOffsetYDp = 0f,
                 )
             }
         }
@@ -12662,6 +12821,64 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
          */
         internal fun resolveLiveDvrRewindSeconds(configuredSeconds: Long): Long {
             return configuredSeconds.coerceAtLeast(LIVE_DVR_MIN_REWIND_SEC)
+        }
+
+        internal const val DOUBLE_TAP_SEEK_WINDOW_MS = 750L
+
+        /**
+         * Divides mobile player width into 3 horizontal zones for YouTube-style double-tap:
+         * -1 = left third (< 35%) -> rewind
+         *  0 = center third (35%..65%) -> keep landscape chat toggle / zoom reset
+         * +1 = right third (> 65%) -> fast forward
+         */
+        internal fun resolveDoubleTapSeekZone(x: Float, width: Float): Int {
+            if (width <= 0f) return 0
+            val frac = x / width
+            return when {
+                frac < 0.35f -> -1
+                frac > 0.65f -> 1
+                else -> 0
+            }
+        }
+
+        /**
+         * Returns true when YouTube-style side double-tap seeking is allowed for [zone] (-1 left, +1 right).
+         * Always false on Android TV, minimized player, casting, zoomed video, or center zone (0).
+         * On Live streams: left requires live timeline; right requires being rewound behind live.
+         */
+        internal fun canDoubleTapSeek(
+            isTv: Boolean,
+            isMaximized: Boolean,
+            isCastActive: Boolean,
+            isZoomed: Boolean,
+            isLiveStream: Boolean,
+            hasLiveTimeline: Boolean,
+            isRewoundBehindLive: Boolean,
+            zone: Int,
+        ): Boolean {
+            if (isTv || !isMaximized || isCastActive || isZoomed || zone == 0) return false
+            if (!isLiveStream) return true
+            if (!hasLiveTimeline) return false
+            return if (zone < 0) true else isRewoundBehindLive
+        }
+
+        /** Persistent side hint text shown while HUD controls are visible ("« -10", "« -30", "+10 »"). */
+        internal fun formatSideSeekLabel(seconds: Long, isForward: Boolean): String {
+            val sec = seconds.coerceAtLeast(1L)
+            return if (isForward) "+$sec »" else "« -$sec"
+        }
+
+        /** Cumulative delta shown inside the YouTube-style side double-tap overlay ("« -30 s", "+1 min 10 s »"). */
+        internal fun formatDoubleTapSeekDelta(totalSeconds: Long, isForward: Boolean): String {
+            val sec = totalSeconds.coerceAtLeast(1L)
+            val mins = sec / 60L
+            val rem = sec % 60L
+            val body = when {
+                mins == 0L -> "$sec s"
+                rem == 0L -> "$mins min"
+                else -> "$mins min $rem s"
+            }
+            return if (isForward) "+$body »" else "« -$body"
         }
     }
 }
