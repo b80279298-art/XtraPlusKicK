@@ -220,6 +220,75 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
             toolbar.menu.findItem(R.id.toggleNotifications)?.isVisible = isTv && showNotifAction
             mobileNotifBtn?.visibility = if (!isTv && showNotifAction) View.VISIBLE else View.GONE
 
+            val resolveChannelLogin: () -> String? = {
+                (viewModel.stream.value?.channelLogin ?: viewModel.user.value?.login ?: args.channelLogin)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }
+            val resolveChannelDisplayName: () -> String? = {
+                viewModel.stream.value?.channelName ?: viewModel.user.value?.name ?: args.channelName ?: resolveChannelLogin()
+            }
+            val favMenuItem = toolbar.menu.findItem(R.id.favoriteButton)
+            val syncFavoriteUi: () -> Unit = {
+                val login = resolveChannelLogin()
+                val available = login != null
+                favMenuItem?.isVisible = isTv && available
+                mobileFavoriteBtn?.visibility = if (!isTv && available) View.VISIBLE else View.GONE
+                if (login != null) {
+                    val isFav = com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(login)
+                    favMenuItem?.apply {
+                        icon = ContextCompat.getDrawable(
+                            requireContext(),
+                            if (isFav) R.drawable.tv_ic_star else R.drawable.tv_ic_star_outline,
+                        )
+                        title = getString(if (isFav) R.string.tv_favorite_remove else R.string.tv_favorite_add)
+                    }
+                    mobileFavoriteBtn?.apply {
+                        setImageResource(if (isFav) R.drawable.tv_ic_star else R.drawable.tv_ic_star_outline)
+                        contentDescription = getString(if (isFav) R.string.tv_favorite_remove else R.string.tv_favorite_add)
+                        imageTintList = android.content.res.ColorStateList.valueOf(
+                            if (isFav) 0xFFFACC15.toInt() else android.graphics.Color.WHITE
+                        )
+                    }
+                    if (isTv) {
+                        _binding?.let { com.github.andreyasadchy.xtra.ui.view.TvHeader.refresh(it.root) }
+                    }
+                }
+            }
+            val triggerFavoriteToggle = {
+                val login = resolveChannelLogin()
+                if (login != null) {
+                    val ctx = requireContext()
+                    com.github.andreyasadchy.xtra.ui.tv.TvFavorites.load(ctx)
+                    val displayName = resolveChannelDisplayName() ?: login
+                    if (com.github.andreyasadchy.xtra.ui.tv.TvFavorites.isFavorite(login)) {
+                        com.github.andreyasadchy.xtra.ui.tv.TvFavorites.remove(ctx, login)
+                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                            ctx,
+                            getString(R.string.tv_favorite_removed, displayName),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        com.github.andreyasadchy.xtra.ui.tv.TvFavorites.add(ctx, login, displayName)
+                        com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(
+                            ctx,
+                            getString(R.string.tv_favorite_added, displayName),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    syncFavoriteUi()
+                }
+            }
+            com.github.andreyasadchy.xtra.ui.tv.TvFavorites.load(requireContext())
+            syncFavoriteUi()
+            viewLifecycleOwner.lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    com.github.andreyasadchy.xtra.ui.tv.TvFavorites.items.collectLatest {
+                        syncFavoriteUi()
+                    }
+                }
+            }
+
             val triggerToggleNotifications = {
                 viewModel.notificationsEnabled.value?.let {
                     if (it) {
@@ -317,6 +386,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
 
             mobileFollowBtn?.setOnClickListener { triggerFollowToggle() }
             mobileNotifBtn?.setOnClickListener { triggerToggleNotifications() }
+            mobileFavoriteBtn?.setOnClickListener { triggerFavoriteToggle() }
 
             toolbar.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
@@ -326,6 +396,10 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     }
                     R.id.followButton -> {
                         triggerFollowToggle()
+                        true
+                    }
+                    R.id.favoriteButton -> {
+                        triggerFavoriteToggle()
                         true
                     }
                     R.id.search -> {

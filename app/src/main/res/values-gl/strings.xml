@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">Predicións (no chat)</string>
     <string name="tv_prediction_hide_banner">Ocultar banner</string>
     <string name="tv_prediction_banner_hidden">Banner de predición oculto</string>
+    <string name="tv_screen_off">Apagar pantalla</string>
+    <string name="tv_screen_off_summary">Deixa a pantalla completamente negra mantendo o son activo (preme calquera tecla para espertar)</string>
+    <string name="player_hold_speed_2x">Manter para velocidade 2×</string>
+    <string name="player_hold_speed_2x_summary">Mantén premido o vídeo para reproducir a velocidade 2× en VODs e directos atrasados</string>
+    <string name="sort_most_watched">Máis vistos por min</string>
 </resources>

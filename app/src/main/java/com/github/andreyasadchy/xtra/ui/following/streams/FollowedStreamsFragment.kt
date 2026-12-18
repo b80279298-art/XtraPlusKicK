@@ -80,7 +80,13 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, Sortable {
 
     private fun formatSortLabel(sort: String): String = getString(
         R.string.sort_by,
-        getString(if (sort == "alpha") R.string.alphabetically else R.string.viewers_high)
+        getString(
+            when (sort) {
+                "alpha" -> R.string.alphabetically
+                "most_watched" -> R.string.sort_most_watched
+                else -> R.string.viewers_high
+            }
+        )
     )
 
     override fun initialize() {
@@ -123,10 +129,15 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, Sortable {
         sortBar.root.visibility = View.VISIBLE
         sortBar.root.setOnClickListener {
             val ctx = context ?: return@setOnClickListener
-            val options = listOf(getString(R.string.viewers_high), getString(R.string.alphabetically))
-            val currentIdx = if (viewModel.sortState.value == "alpha") 1 else 0
+            val sortKeys = listOf("viewers", "most_watched", "alpha")
+            val options = listOf(
+                getString(R.string.viewers_high),
+                getString(R.string.sort_most_watched),
+                getString(R.string.alphabetically),
+            )
+            val currentIdx = sortKeys.indexOf(viewModel.sortState.value).takeIf { it >= 0 } ?: 0
             val applyChoice: (Int) -> Unit = { idx ->
-                val nextSort = if (idx == 1) "alpha" else "viewers"
+                val nextSort = sortKeys.getOrElse(idx) { "viewers" }
                 if (nextSort != viewModel.sortState.value) {
                     viewLifecycleOwner.lifecycleScope.launch {
                         pagingAdapter.submitData(PagingData.empty())
@@ -141,7 +152,7 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, Sortable {
                     title = getString(R.string.sort),
                     options = options,
                     selected = currentIdx,
-                    icons = listOf(R.drawable.tv_ic_eye, R.drawable.baseline_sort_black_24),
+                    icons = listOf(R.drawable.tv_ic_eye, R.drawable.tv_ic_stats, R.drawable.baseline_sort_black_24),
                     onSelected = applyChoice,
                 )
             } else {

@@ -399,6 +399,18 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     activeEmoteToken = null
                                     emoteSuggestionBar.visibility = View.GONE
                                 }
+                                (parentFragment as? com.github.andreyasadchy.xtra.ui.player.PlayerFragment)
+                                    ?.onChatInputFocusChanged(hasFocus)
+                            }
+                        }
+                        editText.setHorizontallyScrolling(false)
+                        editText.maxLines = 3
+                        editText.setOnEditorActionListener { _, actionId, _ ->
+                            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                                sendMessage()
+                                true
+                            } else {
+                                false
                             }
                         }
                         editText.addTextChangedListener(onTextChanged = { text, _, _, _ ->
@@ -1945,6 +1957,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onDestroyView() {
+        (parentFragment as? com.github.andreyasadchy.xtra.ui.player.PlayerFragment)?.onChatInputFocusChanged(false)
         raidAutoSwitchJob?.cancel()
         raidAutoSwitchJob = null
         pinnedAutoHideJob?.cancel()

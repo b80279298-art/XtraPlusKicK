@@ -219,6 +219,8 @@ object C {
     const val PLAYER_CAST_PERMISSION_ASKED = "player_cast_permission_asked"
     /** Mobile player: allow free 2-finger pinch-to-zoom (up to 4x) and 1-finger panning on live/VOD/clip video. */
     const val PLAYER_FREE_ZOOM = "player_free_zoom"
+    /** Mobile player: press and hold on VOD or behind-live video to temporarily play at 2x speed. */
+    const val PLAYER_HOLD_SPEED_2X = "player_hold_speed_2x"
 
     const val PLAYER_MIRROR = "player_mirror"
     const val PLAYER_GAMES_BUTTON = "player_gamesbutton"

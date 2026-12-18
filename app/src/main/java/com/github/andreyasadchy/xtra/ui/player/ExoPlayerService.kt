@@ -3978,7 +3978,7 @@ class ExoPlayerService : BasePlaybackService() {
 
     /** True only when the main video surface itself should be torn down (audio-only / chat-only / background video hidden). */
     fun shouldHidePlayerSurface(): Boolean {
-        return videoHidden ||
+        return isVideoTrackSuppressed ||
             quality?.name == VideoQuality.AUDIO_ONLY_QUALITY ||
             localVideoOff
     }
@@ -3997,19 +3997,36 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     private var videoHidden = false
+    private var tvBlackoutHidden = false
+    private val isVideoTrackSuppressed: Boolean
+        get() = videoHidden || tvBlackoutHidden
+
+    private fun applyVideoTrackSuppression() {
+        if (quality?.name == VideoQuality.AUDIO_ONLY_QUALITY) {
+            return
+        }
+        val suppressed = isVideoTrackSuppressed
+        // the main player keeps its picture off while the backup player of the ad blocker shows it
+        val target = if (isSwapping) secondaryPlayer else player
+        target?.let {
+            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, suppressed)
+                .build()
+        }
+        serviceListener?.setPlayerSurface(isSwapping)
+    }
 
     /** TV audio only: the picture of the stream is not decoded while the player is hidden. */
     fun setVideoHidden(hidden: Boolean) {
         videoHidden = hidden
-        if (quality?.name == VideoQuality.AUDIO_ONLY_QUALITY) {
-            return
-        }
-        // the main player keeps its picture off while the backup player of the ad blocker shows it
-        val target = if (isSwapping) secondaryPlayer else player
-        target?.let {
-            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, hidden).build()
-        }
-        serviceListener?.setPlayerSurface(isSwapping)
+        applyVideoTrackSuppression()
+    }
+
+    /** TV Screen Off / Blackout: disables video decoding while keeping audio running cleanly with zero controls. */
+    fun setTvBlackoutVideoDisabled(disabled: Boolean) {
+        if (tvBlackoutHidden == disabled) return
+        tvBlackoutHidden = disabled
+        applyVideoTrackSuppression()
     }
 
     private var duckedVolume: Float? = null
@@ -4426,7 +4443,7 @@ class ExoPlayerService : BasePlaybackService() {
             return
         }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
-            setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, videoHidden)
+            setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, isVideoTrackSuppressed)
             setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
             if (q == null || q.name == VideoQuality.AUTO_QUALITY) {
                 clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO)
@@ -4607,6 +4624,7 @@ class ExoPlayerService : BasePlaybackService() {
         quality = null
         previousQuality = null
         restoreQuality = false
+        tvBlackoutHidden = false
         playlistUrl = null
         restorePlaylist = false
         currentCustomProxy = 0
@@ -4626,7 +4644,7 @@ class ExoPlayerService : BasePlaybackService() {
                 clearVideoSizeConstraints()
                 clearViewportSizeConstraints()
                 setForceHighestSupportedBitrate(autoHighest)
-                setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, videoHidden)
+                setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, isVideoTrackSuppressed)
             }.build()
         }
         start(restorePauseState = false)

@@ -116,6 +116,24 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
+            <TextView
+                android:id="@+id/hold2xBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/tv_badge_background"
+                android:clickable="false"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:text="2× ▶▶"
+                android:textColor="@android:color/white"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextClock
                 android:id="@+id/tvAlwaysClock"
                 android:layout_width="wrap_content"

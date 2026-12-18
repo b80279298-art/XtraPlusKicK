@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">Прогнозы (в чате)</string>
     <string name="tv_prediction_hide_banner">Скрыть баннер</string>
     <string name="tv_prediction_banner_hidden">Баннер прогноза скрыт</string>
+    <string name="tv_screen_off">Выключить экран</string>
+    <string name="tv_screen_off_summary">Делает экран полностью чёрным с сохранением звука (нажмите любую кнопку для пробуждения)</string>
+    <string name="player_hold_speed_2x">Удержание для скорости 2×</string>
+    <string name="player_hold_speed_2x_summary">Нажмите и удерживайте видео для воспроизведения на скорости 2× в VOD и при просмотре с задержкой</string>
+    <string name="sort_most_watched">Чаще всего смотрю</string>
 </resources>

@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">Vorhersagen (im Chat)</string>
     <string name="tv_prediction_hide_banner">Banner ausblenden</string>
     <string name="tv_prediction_banner_hidden">Vorhersage-Banner ausgeblendet</string>
+    <string name="tv_screen_off">Bildschirm aus</string>
+    <string name="tv_screen_off_summary">Schaltet den Bildschirm komplett schwarz, während der Ton weiterläuft (beliebige Taste zum Aufwecken)</string>
+    <string name="player_hold_speed_2x">Gedrückt halten für 2× Tempo</string>
+    <string name="player_hold_speed_2x_summary">Video gedrückt halten, um VODs und zeitversetzte Streams mit 2× Geschwindigkeit abzuspielen</string>
+    <string name="sort_most_watched">Von mir am meisten gesehen</string>
 </resources>

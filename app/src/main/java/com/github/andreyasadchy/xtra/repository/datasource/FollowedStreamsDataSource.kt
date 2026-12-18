@@ -18,6 +18,7 @@ class FollowedStreamsDataSource(
     private val enableIntegrity: Boolean,
     private val networkLibrary: String?,
     private val sort: String = "viewers",
+    private val watchTimesByLogin: Map<String, Long> = emptyMap(),
 ) : PagingSource<Int, Stream>() {
     private var api: String? = null
     private var offset: String? = null
@@ -77,7 +78,7 @@ class FollowedStreamsDataSource(
                 }
             }
             var finalNextKey = result?.nextKey
-            if (sort == "alpha") {
+            if (sort == "alpha" || sort == "most_watched") {
                 var pages = 0
                 while (finalNextKey != null && !offset.isNullOrBlank() && pages < 4) {
                     pages++
@@ -92,7 +93,13 @@ class FollowedStreamsDataSource(
                     finalNextKey = extra.nextKey
                 }
                 finalNextKey = null
-                list.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.channelName ?: it.channelLogin ?: "" })
+                if (sort == "most_watched") {
+                    val ranked = com.github.andreyasadchy.xtra.ui.tv.TvStats.sortStreamsByMostWatched(list, watchTimesByLogin)
+                    list.clear()
+                    list.addAll(ranked)
+                } else {
+                    list.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.channelName ?: it.channelLogin ?: "" })
+                }
             } else {
                 list.sortByDescending { it.viewerCount }
             }

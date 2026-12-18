@@ -1661,4 +1661,9 @@
     <string name="tv_chat_predictions_in_chat">Predictions (in chat)</string>
     <string name="tv_prediction_hide_banner">Hide banner</string>
     <string name="tv_prediction_banner_hidden">Prediction banner hidden</string>
+    <string name="tv_screen_off">Screen off</string>
+    <string name="tv_screen_off_summary">Turn the screen completely black while keeping audio playing (press any key to wake)</string>
+    <string name="player_hold_speed_2x">Hold for 2× speed</string>
+    <string name="player_hold_speed_2x_summary">Press and hold on the video to play at 2× speed on VODs and behind-live streams</string>
+    <string name="sort_most_watched">Most watched by me</string>
 </resources>

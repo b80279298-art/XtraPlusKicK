@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">التوقعات (في الدردشة)</string>
     <string name="tv_prediction_hide_banner">إخفاء الشريط</string>
     <string name="tv_prediction_banner_hidden">تم إخفاء شريط التوقعات</string>
+    <string name="tv_screen_off">إطفاء الشاشة</string>
+    <string name="tv_screen_off_summary">جعل الشاشة سوداء تماماً مع استمرار تشغيل الصوت (اضغط أي زر لإيقاظها)</string>
+    <string name="player_hold_speed_2x">اضغط مطولاً لسرعة 2×</string>
+    <string name="player_hold_speed_2x_summary">اضغط مطولاً على الفيديو للتشغيل بسرعة 2× في الفيديوهات والبث المؤخر</string>
+    <string name="sort_most_watched">الأكثر مشاهدة من قبلي</string>
 </resources>

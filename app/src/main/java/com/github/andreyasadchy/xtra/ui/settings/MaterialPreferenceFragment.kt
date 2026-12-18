@@ -260,7 +260,7 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
 
         val TV_HIDDEN_KEYS = listOf(
             "columnsPortrait", "columnsLandscape", "ui_scrolltop", "ui_theme_bottom_nav_color", "ui_theme_appbar_lift",
-            "player_rounded_corner_padding", "player_move_freely", "player_free_zoom", "player_portrait_fullscreen", "player_portrait_auto_vertical", "player_minimize", "player_aspect", "player_fullscreen",
+            "player_rounded_corner_padding", "player_move_freely", "player_free_zoom", "player_hold_speed_2x", "player_portrait_fullscreen", "player_portrait_auto_vertical", "player_minimize", "player_aspect", "player_fullscreen",
             "player_doubletap", "player_chatbartoggle", "chatWidth", "chat_emote_suggestion_bar", "ui_draw_behind_cutouts",
             // phone only: picture-in-picture, background audio, headphones, mobile data, lock screen, buttons the TV player has not
             "player_picture_in_picture", "player_background_audio", "player_background_audio_locked",

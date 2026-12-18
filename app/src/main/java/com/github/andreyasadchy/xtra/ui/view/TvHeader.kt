@@ -363,6 +363,7 @@ object TvHeader {
                         // stays on the screen with all its tabs
                         val icon = when (item.itemId) {
                             R.id.toggleNotifications -> if (item.title?.toString() == context.getString(R.string.disable_notifications)) R.drawable.tv_ic_bell else R.drawable.tv_ic_bell_outline
+                            R.id.favoriteButton -> if (item.title?.toString() == context.getString(R.string.tv_favorite_remove)) R.drawable.tv_ic_star else R.drawable.tv_ic_star_outline
                             R.id.share -> R.drawable.tv_ic_share
                             R.id.download -> R.drawable.tv_ic_download
                             else -> null

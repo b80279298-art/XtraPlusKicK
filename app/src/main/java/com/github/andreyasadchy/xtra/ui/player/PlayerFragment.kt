@@ -194,6 +194,176 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             ctx.prefs().getBoolean(C.PLAYER_FREE_ZOOM, true)
     }
 
+    private var isHold2xActive = false
+    private var hold2xPreviousSpeed = 1f
+    private var hold2xDownX = 0f
+    private var hold2xDownY = 0f
+    private var wasHold2xGesture = false
+    private val hold2xRunnable = Runnable { activateHoldFor2xSpeed() }
+
+    private fun isHold2xEnabled(): Boolean {
+        val ctx = context ?: return false
+        val serviceType = playbackService?.type ?: return false
+        return canHoldFor2xSpeed(
+            isTv = isTv,
+            isMaximized = isMaximized,
+            isCastActive = isCasting || playbackService?.castActive == true,
+            prefEnabled = ctx.prefs().getBoolean(C.PLAYER_HOLD_SPEED_2X, true),
+            isLiveStream = serviceType == BasePlaybackService.STREAM,
+            isRewoundBehindLive = isRewoundBehindLiveOnStream(),
+            isPlaying = isPlayingNow(),
+        )
+    }
+
+    private fun isTouchInsideInteractiveMobileControl(x: Float, y: Float): Boolean {
+        val controls = _binding?.playerControls ?: return false
+        if (!controls.root.isVisible) return false
+        val candidates = listOfNotNull(
+            controls.playPause,
+            controls.rewind,
+            controls.fastForward,
+            controls.topLeftLayout,
+            controls.topRightScroll,
+            controls.bottomLeftScroll,
+            controls.bottomRightLayout,
+            controls.bottomLayout,
+            controls.position,
+            controls.duration,
+        )
+        val xi = x.toInt()
+        val yi = y.toInt()
+        for (v in candidates) {
+            if (!v.isVisible || v.width <= 0 || v.height <= 0) continue
+            if (xi >= v.left && xi <= v.right && yi >= v.top && yi <= v.bottom) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun activateHoldFor2xSpeed() {
+        val b = _binding ?: return
+        if (isHold2xActive || isPinchingVideo || isPanningZoomedVideo || isMobileScrubbing) return
+        if (!isHold2xEnabled()) return
+        hold2xPreviousSpeed = getCurrentSpeed() ?: 1f
+        isHold2xActive = true
+        wasHold2xGesture = true
+        if (b.playerControls.root.isVisible && !b.playerControls.progressBar.isPressed) {
+            val cancelEvent = MotionEvent.obtain(
+                SystemClock.uptimeMillis(),
+                SystemClock.uptimeMillis(),
+                MotionEvent.ACTION_CANCEL,
+                0f,
+                0f,
+                0
+            )
+            b.playerControls.root.dispatchTouchEvent(cancelEvent)
+            cancelEvent.recycle()
+        }
+        b.dragView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        setPlaybackSpeed(2f)
+        b.hold2xBadge.let { badge ->
+            badge.animate().cancel()
+            badge.alpha = 0f
+            badge.visibility = View.VISIBLE
+            badge.animate().alpha(1f).setDuration(120L).start()
+        }
+    }
+
+    private fun cancelOrEndHoldFor2xSpeed(restoreSpeed: Boolean = true) {
+        _binding?.dragView?.removeCallbacks(hold2xRunnable)
+        if (!isHold2xActive) return
+        isHold2xActive = false
+        if (restoreSpeed) {
+            setPlaybackSpeed(hold2xPreviousSpeed)
+        }
+        _binding?.hold2xBadge?.let { badge ->
+            badge.animate().cancel()
+            badge.animate()
+                .alpha(0f)
+                .setDuration(120L)
+                .withEndAction {
+                    if (_binding?.hold2xBadge === badge && !isHold2xActive) {
+                        badge.visibility = View.GONE
+                    }
+                }
+                .start()
+        }
+    }
+
+    private var isChatInputFocused = false
+
+    fun onChatInputFocusChanged(hasFocus: Boolean) {
+        if (isChatInputFocused == hasFocus) return
+        isChatInputFocused = hasFocus
+        updateLandscapeChatInputExpansion()
+    }
+
+    private fun updateLandscapeChatInputExpansion() {
+        val b = _binding ?: return
+        if (isTv || isPortrait) return
+        val shouldExpand = isKeyboardShown || isChatInputFocused
+        if (shouldExpand) {
+            val targetWidth = computeExpandedLandscapeChatWidth(
+                containerWidthPx = b.slidingLayout.width,
+                baseChatWidthPx = chatWidthLandscape,
+            )
+            if (targetWidth > 0 && b.chatLayout.layoutParams.width != targetWidth) {
+                b.chatLayout.updateLayoutParams { width = targetWidth }
+            }
+            if (isKeyboardShown) {
+                showStatusBar()
+            }
+        } else {
+            if (chatWidthLandscape > 0 && b.chatLayout.layoutParams.width != chatWidthLandscape) {
+                b.chatLayout.updateLayoutParams { width = chatWidthLandscape }
+            }
+            if (isMaximized) {
+                hideStatusBar()
+            }
+        }
+    }
+
+    private var isMobileScrubbing = false
+    private var mobileScrubOriginPos = 0L
+
+    private fun setMobileScrubHudHidden(hidden: Boolean) {
+        if (isTv) return
+        val b = _binding ?: return
+        if (isMobileScrubbing == hidden && !hidden) {
+            return
+        }
+        isMobileScrubbing = hidden
+        val targetAlpha = if (hidden) 0f else 1f
+        val controls = b.playerControls
+        val hudViews = listOfNotNull(
+            controls.playPause,
+            controls.rewind,
+            controls.fastForward,
+            controls.topLeftLayout,
+            controls.topRightScroll,
+            controls.streamInfoLayout,
+            controls.bottomLeftScroll,
+            controls.bottomRightLayout,
+            controls.tvGoLive,
+        )
+        for (v in hudViews) {
+            v.animate().cancel()
+            v.animate().alpha(targetAlpha).setDuration(100L).start()
+        }
+    }
+
+    private fun currentMobileSeekDurationMs(): Long {
+        if (isTvLiveTimeline()) {
+            return if (isExperimentalVodActive()) {
+                (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs()?.takeIf { it > 0L } ?: 0L
+            } else {
+                getStreamUptime()?.takeIf { it > 0L } ?: 0L
+            }
+        }
+        return getTotalDuration()?.takeIf { it > 0L } ?: 0L
+    }
+
     private fun applyVideoZoom(transform: VideoZoomMath.Transform, showBadge: Boolean) {
         val b = _binding ?: return
         videoZoomTransform = transform
@@ -809,6 +979,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
                         if (!isFreeZoomEnabled()) return false
+                        cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
                         isPinchingVideo = true
                         wasPinchOrPanGesture = true
                         isPanningZoomedVideo = false
@@ -889,7 +1060,17 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
 
             fun upAction(event: MotionEvent) {
+                dragView.removeCallbacks(hold2xRunnable)
                 if (isMaximized) {
+                    if (isHold2xActive || wasHold2xGesture) {
+                        cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
+                        wasHold2xGesture = false
+                        if (slidingLayout.translationY != 0f) {
+                            slidingLayout.translationY = 0f
+                            enableBackground()
+                        }
+                        return
+                    }
                     if (wasPinchOrPanGesture) {
                         wasPinchOrPanGesture = false
                         isPanningZoomedVideo = false
@@ -1020,7 +1201,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             wasPinchOrPanGesture = false
+                            wasHold2xGesture = false
                             isPanningZoomedVideo = false
+                            dragView.removeCallbacks(hold2xRunnable)
+                            if (!isTv && !isPortrait && isChatInputFocused) {
+                                chatLayout.clearFocus()
+                                onChatInputFocusChanged(false)
+                            }
                             activePointerId = event.getPointerId(0)
                             val x = event.x
                             val y = event.y
@@ -1030,10 +1217,18 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             zoomPanDownY = y
                             zoomPanLastX = x
                             zoomPanLastY = y
+                            hold2xDownX = x
+                            hold2xDownY = y
                             statusBarSwipe = !isPortrait && y <= 100
                             downAction(event)
+                            if (!isTv && isMaximized && !statusBarSwipe && !playerControls.progressBar.isPressed &&
+                                !isTouchInsideInteractiveMobileControl(x, y) && isHold2xEnabled()
+                            ) {
+                                dragView.postDelayed(hold2xRunnable, HOLD_2X_DELAY_MS)
+                            }
                         }
                         MotionEvent.ACTION_POINTER_DOWN -> {
+                            cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
                             if (freeZoomActive) {
                                 wasPinchOrPanGesture = true
                                 if (slidingLayout.translationY != 0f) {
@@ -1061,7 +1256,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                         }
                         MotionEvent.ACTION_MOVE -> {
                             if (isMaximized) {
-                                if (freeZoomActive && (isPinchingVideo || event.pointerCount >= 2)) {
+                                if (isHold2xActive) {
+                                    // Hold-for-2x active: hold steady without dragging or showing controls
+                                } else if (freeZoomActive && (isPinchingVideo || event.pointerCount >= 2)) {
                                     // Two-finger pinch zoom is active; skip controls/minimize drag
                                 } else if (freeZoomActive && videoZoomTransform.isZoomed && !playerControls.progressBar.isPressed && !statusBarSwipe && activePointerId != -1) {
                                     val pointerIndex = event.findPointerIndex(activePointerId)
@@ -1071,6 +1268,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                         val dx = x - zoomPanLastX
                                         val dy = y - zoomPanLastY
                                         if (!isPanningZoomedVideo && kotlin.math.hypot((x - zoomPanDownX).toDouble(), (y - zoomPanDownY).toDouble()) > touchSlop) {
+                                            dragView.removeCallbacks(hold2xRunnable)
                                             isPanningZoomedVideo = true
                                             wasPinchOrPanGesture = true
                                             if (playerControls.root.isVisible) {
@@ -1097,6 +1295,18 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                         zoomPanLastY = y
                                     }
                                 } else {
+                                    if (!isTv && activePointerId != -1) {
+                                        val pi = event.findPointerIndex(activePointerId)
+                                        if (pi != -1) {
+                                            val dist = kotlin.math.hypot(
+                                                (event.getX(pi) - hold2xDownX).toDouble(),
+                                                (event.getY(pi) - hold2xDownY).toDouble(),
+                                            )
+                                            if (dist > touchSlop) {
+                                                dragView.removeCallbacks(hold2xRunnable)
+                                            }
+                                        }
+                                    }
                                     playerControls.root.dispatchTouchEvent(event)
                                     if (!playerControls.progressBar.isPressed && !statusBarSwipe && activePointerId != -1) {
                                         val pointerIndex = event.findPointerIndex(activePointerId)
@@ -1228,12 +1438,49 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 rewind.text = (requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull() ?: 10).toString()
                 rewind.setOnClickListener {
                     showController(force = true)
-                    rewind()
+                    if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
+                        val configuredSec = requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+                        if (isExperimentalVodActive()) {
+                            val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
+                            if (edge > 0L) {
+                                val cur = (getCurrentPosition() ?: edge).coerceIn(0L, edge)
+                                commitMobileLiveSeek((cur - configuredSec * 1000L).coerceAtLeast(0L))
+                            }
+                        } else {
+                            val uptime = getStreamUptime()
+                            if (uptime != null && uptime > LIVE_EDGE_MS) {
+                                val shiftBehindMs = (playbackService as? ExoPlayerService)?.getLiveTimeShiftBehindMs() ?: 0L
+                                val cur = (uptime - shiftBehindMs).coerceIn(0L, uptime)
+                                val stepMs = resolveLiveDvrRewindSeconds(configuredSec) * 1000L
+                                commitMobileLiveSeek((cur - stepMs).coerceAtLeast(0L))
+                            }
+                        }
+                    } else {
+                        rewind()
+                    }
                 }
                 fastForward.text = (requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull() ?: 10).toString()
                 fastForward.setOnClickListener {
                     showController(force = true)
-                    fastForward()
+                    if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
+                        val configuredSec = requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+                        if (isExperimentalVodActive()) {
+                            val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
+                            if (edge > 0L) {
+                                val cur = (getCurrentPosition() ?: edge).coerceIn(0L, edge)
+                                commitMobileLiveSeek((cur + configuredSec * 1000L).coerceAtMost(edge))
+                            }
+                        } else {
+                            val uptime = getStreamUptime()
+                            if (uptime != null && uptime > 0L) {
+                                val shiftBehindMs = (playbackService as? ExoPlayerService)?.getLiveTimeShiftBehindMs() ?: 0L
+                                val cur = (uptime - shiftBehindMs).coerceIn(0L, uptime)
+                                commitMobileLiveSeek((cur + configuredSec * 1000L).coerceAtMost(uptime))
+                            }
+                        }
+                    } else {
+                        fastForward()
+                    }
                 }
                 if (isTv) {
                     progressBar.isFocusable = hudOpenedByUser
@@ -1297,13 +1544,41 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                         override fun onScrubStart(timeBar: TimeBar, position: Long) {
                             binding.playerControls.position.text = DateUtils.formatElapsedTime(position / 1000)
                             binding.playerControls.root.removeCallbacks(controllerHideAction)
+                            if (!isTv) {
+                                cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
+                                if (seekPreview == null) {
+                                    setupSeekPreview()
+                                }
+                                mobileScrubOriginPos = if (isTvLiveTimeline() && !isExperimentalVodActive()) {
+                                    val up = getStreamUptime() ?: position
+                                    val behind = (playbackService as? ExoPlayerService)?.getLiveTimeShiftBehindMs() ?: 0L
+                                    (up - behind).coerceIn(0L, up)
+                                } else {
+                                    getCurrentPosition() ?: position
+                                }
+                                setMobileScrubHudHidden(true)
+                                val dur = currentMobileSeekDurationMs()
+                                if (dur > 0L) {
+                                    seekPreview?.show(position, dur, position - mobileScrubOriginPos)
+                                }
+                            }
                         }
 
                         override fun onScrubMove(timeBar: TimeBar, position: Long) {
                             binding.playerControls.position.text = DateUtils.formatElapsedTime(position / 1000)
+                            if (!isTv) {
+                                val dur = currentMobileSeekDurationMs()
+                                if (dur > 0L) {
+                                    seekPreview?.show(position, dur, position - mobileScrubOriginPos)
+                                }
+                            }
                         }
 
                         override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                            if (!isTv) {
+                                seekPreview?.hide()
+                                setMobileScrubHudHidden(false)
+                            }
                             if (!canceled) {
                                 val dvrStream = getTvDvrStream()
                                 if (isTvLiveTimeline()) {
@@ -1599,21 +1874,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             if (slidingLayout.isKeyboardShown) {
                                 if (!isKeyboardShown) {
                                     isKeyboardShown = true
-                                    if (!isPortrait) {
-                                        chatLayout.updateLayoutParams { width = (slidingLayout.width / 1.8f).toInt() }
-                                        showStatusBar()
-                                    }
+                                    updateLandscapeChatInputExpansion()
                                 }
                             } else {
                                 if (isKeyboardShown) {
                                     isKeyboardShown = false
+                                    isChatInputFocused = false
                                     chatLayout.clearFocus()
-                                    if (!isPortrait) {
-                                        chatLayout.updateLayoutParams { width = chatWidthLandscape }
-                                        if (isMaximized) {
-                                            hideStatusBar()
-                                        }
-                                    }
+                                    updateLandscapeChatInputExpansion()
                                 }
                             }
                         }
@@ -2189,6 +2457,79 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 scroll.updateLayoutParams { width = ViewGroup.LayoutParams.WRAP_CONTENT }
             }
         }
+        applyMobileCenterButtonSizing()
+    }
+
+    /**
+     * Mobile only: scales down center Play/Pause and -/+ seek buttons in standard portrait split mode
+     * (16:9 video box at top) and anchors rewind/forward symmetrically next to Play/Pause so they look
+     * proportional and never overlap the left streamInfo quality pill (1080p). Landscape and vertical
+     * fullscreen keep full 56dp / 52dp sizing. Zero impact on Android TV.
+     */
+    private fun applyMobileCenterButtonSizing() {
+        if (isTv) return
+        val b = _binding ?: return
+        val density = resources.displayMetrics.density
+        val portraitSplit = isPortrait && !isPortraitFullscreen
+        val spec = resolveMobileCenterButtonSizesDp(isPortraitSplit = portraitSplit)
+
+        val playSizePx = (spec.playPauseDp * density).toInt()
+        val playPadPx = (spec.playPausePaddingDp * density).toInt()
+        b.playerControls.playPause.let { btn ->
+            val lp = btn.layoutParams as? android.widget.RelativeLayout.LayoutParams
+            if (lp != null && (lp.width != playSizePx || lp.height != playSizePx)) {
+                lp.width = playSizePx
+                lp.height = playSizePx
+                btn.layoutParams = lp
+            }
+            btn.setPadding(playPadPx, playPadPx, playPadPx, playPadPx)
+        }
+
+        val seekSizePx = (spec.seekDp * density).toInt()
+        val seekPadBottomPx = (spec.seekPaddingBottomDp * density).toInt()
+        b.playerControls.rewind.let { btn ->
+            val lp = btn.layoutParams as? android.widget.RelativeLayout.LayoutParams
+            if (lp != null) {
+                lp.width = seekSizePx
+                lp.height = seekSizePx
+                if (portraitSplit) {
+                    lp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                    lp.addRule(android.widget.RelativeLayout.START_OF, R.id.playPause)
+                    lp.marginStart = 0
+                    lp.marginEnd = (spec.seekMarginDp * density).toInt()
+                } else {
+                    lp.removeRule(android.widget.RelativeLayout.START_OF)
+                    lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                    lp.marginStart = (spec.seekMarginDp * density).toInt()
+                    lp.marginEnd = 0
+                }
+                btn.layoutParams = lp
+            }
+            btn.setPadding(0, 0, 0, seekPadBottomPx)
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, spec.seekTextSp)
+        }
+
+        b.playerControls.fastForward.let { btn ->
+            val lp = btn.layoutParams as? android.widget.RelativeLayout.LayoutParams
+            if (lp != null) {
+                lp.width = seekSizePx
+                lp.height = seekSizePx
+                if (portraitSplit) {
+                    lp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
+                    lp.addRule(android.widget.RelativeLayout.END_OF, R.id.playPause)
+                    lp.marginStart = (spec.seekMarginDp * density).toInt()
+                    lp.marginEnd = 0
+                } else {
+                    lp.removeRule(android.widget.RelativeLayout.END_OF)
+                    lp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
+                    lp.marginStart = 0
+                    lp.marginEnd = (spec.seekMarginDp * density).toInt()
+                }
+                btn.layoutParams = lp
+            }
+            btn.setPadding(0, 0, 0, seekPadBottomPx)
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, spec.seekTextSp)
+        }
     }
 
     private fun applyPortraitOverlayChatFade(enabled: Boolean) {
@@ -2276,6 +2617,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             playerLayout.requestLayout()
             chatLayout.requestLayout()
         }
+        applyMobileCenterButtonSizing()
         applyPictureInPictureParams()
     }
 
@@ -3566,6 +3908,49 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         return !isRewoundBehindLiveOnStream()
     }
 
+    private fun syncMobileLiveRewindButton() {
+        if (isTv) return
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val controls = b.playerControls
+        if (playbackService?.type != BasePlaybackService.STREAM) {
+            return
+        }
+        val configuredRewindSec = ctx.prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+        val configuredForwardSec = ctx.prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
+        if (!isTvLiveTimeline() || isCasting) {
+            controls.rewind.visibility = View.GONE
+            controls.fastForward.visibility = View.GONE
+            return
+        }
+        if (isExperimentalVodActive()) {
+            val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
+            if (edge > 0L) {
+                controls.rewind.text = configuredRewindSec.toString()
+                controls.rewind.visibility = View.VISIBLE
+                val rewound = isRewoundBehindLiveOnStream()
+                controls.fastForward.text = configuredForwardSec.toString()
+                controls.fastForward.visibility = if (rewound) View.VISIBLE else View.GONE
+            } else {
+                controls.rewind.visibility = View.GONE
+                controls.fastForward.visibility = View.GONE
+            }
+            return
+        }
+        val uptime = getStreamUptime()
+        if (uptime != null && uptime > LIVE_EDGE_MS) {
+            val liveRewindSec = resolveLiveDvrRewindSeconds(configuredRewindSec)
+            controls.rewind.text = liveRewindSec.toString()
+            controls.rewind.visibility = View.VISIBLE
+            val rewound = isRewoundBehindLiveOnStream()
+            controls.fastForward.text = configuredForwardSec.toString()
+            controls.fastForward.visibility = if (rewound) View.VISIBLE else View.GONE
+        } else {
+            controls.rewind.visibility = View.GONE
+            controls.fastForward.visibility = View.GONE
+        }
+    }
+
     protected fun updateTvLiveTimeline() {
         if (_binding == null || tvScrubPosition >= 0) {
             return
@@ -3578,6 +3963,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 if (vodEdge == null || vodEdge <= 0L) {
                     syncPlayPauseButtonVisibility()
                     syncStreamSpeedButtonVisibility()
+                    syncMobileLiveRewindButton()
                     progressBar.visibility = View.GONE
                     position.visibility = View.GONE
                     duration.visibility = View.GONE
@@ -3607,6 +3993,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
                 syncPlayPauseButtonVisibility()
                 syncStreamSpeedButtonVisibility()
+                syncMobileLiveRewindButton()
                 syncExperimentalChatReplay(!atAdFreeEdge && ((!isPaused && userRewound && behindMs > 15_000L) || behindMs > 45_000L))
                 progressBar.setDuration(displayEdge)
                 progressBar.setPosition(if (atAdFreeEdge) displayEdge else currentPos)
@@ -3624,6 +4011,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
             syncPlayPauseButtonVisibility()
             syncStreamSpeedButtonVisibility()
+            syncMobileLiveRewindButton()
             val uptime = getStreamUptime()
             if (uptime == null) {
                 progressBar.visibility = View.GONE
@@ -4088,6 +4476,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     /** Live: thumbnails come from the storyboards of the VOD being recorded (or Experimental Adblock's ongoing DVR playlist). */
     private fun setupLiveSeekPreview() {
+        if (!isTv && !isTvLiveTimeline()) return
         val login = playbackService?.channelLogin ?: return
         val preview = createSeekPreview()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -4162,9 +4551,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         return url
     }
 
-    /** TV: storyboard thumbnails above the timeline of VODs. */
+    /** Storyboard thumbnails above the timeline of VODs and live DVR streams (TV & Mobile). */
     private fun setupSeekPreview() {
-        if (!isTv || seekPreview != null) {
+        if (seekPreview != null) {
             return
         }
         if (playbackService?.type == BasePlaybackService.STREAM) {
@@ -5581,6 +5970,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     /** TV: dimming and Night Shift (warm light) levels (OK held on its button), seen live while adjusted. */
     private fun showTvDimPanel() {
         val context = requireContext()
+        val wasDimActive = com.github.andreyasadchy.xtra.ui.tv.TvDim.active
+        var userAdjustedSlider = false
         // set while choosing it: seen at once
         com.github.andreyasadchy.xtra.ui.tv.TvDim.setActive(true)
         com.github.andreyasadchy.xtra.ui.tv.TvDialogs.show(context) { dismiss ->
@@ -5594,6 +5985,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     valueText = { "$it %" },
                     modifier = androidx.compose.ui.Modifier.focusRequester(requester),
                 ) {
+                    userAdjustedSlider = true
                     com.github.andreyasadchy.xtra.ui.tv.TvDim.setLevel(context, it)
                 }
                 androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(10.dp))
@@ -5604,9 +5996,27 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     step = 10,
                     valueText = { "$it %" },
                 ) {
+                    userAdjustedSlider = true
                     com.github.andreyasadchy.xtra.ui.tv.TvDim.setWarmLevel(context, it)
                 }
                 androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
+                com.github.andreyasadchy.xtra.ui.tv.ButtonRow(
+                    label = getString(R.string.tv_screen_off),
+                    icon = R.drawable.tv_ic_dim_on,
+                ) {
+                    if (!userAdjustedSlider) {
+                        com.github.andreyasadchy.xtra.ui.tv.TvDim.setActive(wasDimActive)
+                    }
+                    dismiss()
+                    (activity as? MainActivity)?.enterTvBlackout()
+                }
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(4.dp))
+                androidx.tv.material3.Text(
+                    text = getString(R.string.tv_screen_off_summary),
+                    fontSize = 12.sp,
+                    color = com.github.andreyasadchy.xtra.ui.tv.TvColors.secondaryText,
+                )
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(10.dp))
                 com.github.andreyasadchy.xtra.ui.tv.ButtonRow(getString(R.string.tv_dim_off)) {
                     com.github.andreyasadchy.xtra.ui.tv.TvDim.setActive(false)
                     dismiss()
@@ -10332,7 +10742,17 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
+    fun hideControllerImmediateForBlackout() {
+        if (_binding != null) {
+            hideController(force = true)
+        }
+    }
+
     private fun hideController(force: Boolean = false) {
+        if (!isTv && isMobileScrubbing) {
+            seekPreview?.hide()
+            setMobileScrubHudHidden(false)
+        }
         tvVolumePill?.dismiss(restoreAnchorFocus = false, immediate = true)
         hudOpenedByUser = false
         endHudPeek()
@@ -10935,6 +11355,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     override fun onStop() {
         super.onStop()
+        cancelOrEndHoldFor2xSpeed(restoreSpeed = true)
+        if (!isTv && isMobileScrubbing) {
+            seekPreview?.hide()
+            setMobileScrubHudHidden(false)
+        }
         _binding?.let { b ->
             b.playerControls.root.removeCallbacks(controllerHideAction)
             if (controllerIsAnimating) {
@@ -11361,6 +11786,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     open fun setVideoHidden(hidden: Boolean) {}
+    open fun setTvBlackoutVideoDisabled(disabled: Boolean) {}
 
     /** The stream of the player, for the "Now playing" entry of the side menu. */
     fun getTvNowPlaying(): com.github.andreyasadchy.xtra.ui.tv.TvNowPlaying? {
@@ -11897,6 +12323,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     override fun onDestroyView() {
+        cancelOrEndHoldFor2xSpeed(restoreSpeed = false)
+        wasHold2xGesture = false
+        isChatInputFocused = false
+        isMobileScrubbing = false
+        if (isTv) {
+            (activity as? MainActivity)?.exitTvBlackout()
+        }
         _binding?.zoomBadge?.removeCallbacks(hideZoomBadgeAction)
         _binding?.zoomBadge?.animate()?.cancel()
         videoZoomTransform = VideoZoomMath.Transform()
@@ -12150,5 +12583,85 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             fromTimeout: Boolean,
             tvOfflineScreenActive: Boolean,
         ): Boolean = !fromTimeout && tvOfflineScreenActive
+
+        internal const val HOLD_2X_DELAY_MS = 320L
+        private const val LIVE_DVR_MIN_REWIND_SEC = 30L
+
+        /**
+         * Returns true when YouTube-style press-and-hold 2x speed is allowed:
+         * Mobile only, maximized, not casting, setting enabled, actively playing, and either a VOD/offline/clip
+         * or a live stream currently rewound behind the live edge.
+         */
+        internal fun canHoldFor2xSpeed(
+            isTv: Boolean,
+            isMaximized: Boolean,
+            isCastActive: Boolean,
+            prefEnabled: Boolean,
+            isLiveStream: Boolean,
+            isRewoundBehindLive: Boolean,
+            isPlaying: Boolean,
+        ): Boolean {
+            if (isTv || !isMaximized || isCastActive || !prefEnabled || !isPlaying) return false
+            if (isLiveStream && !isRewoundBehindLive) return false
+            return true
+        }
+
+        /**
+         * Computes the temporarily widened chat panel width while typing in tablet / mobile landscape mode
+         * without touching playerLayout.marginEnd (so video never jumps or resizes).
+         * Targets ~55% of screen width (slidingLayout.width / 1.8f), always at least baseChatWidthPx.
+         */
+        internal fun computeExpandedLandscapeChatWidth(
+            containerWidthPx: Int,
+            baseChatWidthPx: Int,
+        ): Int {
+            if (containerWidthPx <= 0) return baseChatWidthPx.coerceAtLeast(0)
+            val target = (containerWidthPx / 1.8f).toInt()
+            return maxOf(target, baseChatWidthPx.coerceAtLeast(0)).coerceAtMost(containerWidthPx)
+        }
+
+        internal data class CenterButtonSpec(
+            val playPauseDp: Int,
+            val playPausePaddingDp: Int,
+            val seekDp: Int,
+            val seekPaddingBottomDp: Int,
+            val seekTextSp: Float,
+            val seekMarginDp: Int,
+        )
+
+        /**
+         * Mobile center button proportions: compact (44dp / 38dp, anchored 26dp from Play/Pause) in standard
+         * portrait split mode so they fit neatly inside the 16:9 box and clear the left 1080p quality pill;
+         * standard (56dp / 52dp, 42dp edge margins) in landscape and vertical fullscreen.
+         */
+        internal fun resolveMobileCenterButtonSizesDp(isPortraitSplit: Boolean): CenterButtonSpec {
+            return if (isPortraitSplit) {
+                CenterButtonSpec(
+                    playPauseDp = 44,
+                    playPausePaddingDp = 8,
+                    seekDp = 38,
+                    seekPaddingBottomDp = 11,
+                    seekTextSp = 8.5f,
+                    seekMarginDp = 26,
+                )
+            } else {
+                CenterButtonSpec(
+                    playPauseDp = 56,
+                    playPausePaddingDp = 10,
+                    seekDp = 52,
+                    seekPaddingBottomDp = 16,
+                    seekTextSp = 9.5f,
+                    seekMarginDp = 42,
+                )
+            }
+        }
+
+        /**
+         * On a live stream, stepping back less than 30s would stay inside LIVE_EDGE_MS (20s) and bounce right
+         * back to live instead of entering Live DVR — always enforce at least 30s for the live rewind button.
+         */
+        internal fun resolveLiveDvrRewindSeconds(configuredSeconds: Long): Long {
+            return configuredSeconds.coerceAtLeast(LIVE_DVR_MIN_REWIND_SEC)
+        }
     }
 }
