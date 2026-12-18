@@ -1,0 +1,35 @@
+name: Kick migration
+
+# Builds the migration branch without touching the master "latest" release.
+on:
+  push:
+    branches: [ feature/kick-migration ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        filter: blob:none
+    - name: Setup Java
+      uses: actions/setup-java@v6
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-provider: 'basic'
+    - name: Unit tests
+      run: ./gradlew testDebugUnitTest
+    - name: Build release APK
+      run: ./gradlew assembleRelease
+    - name: Upload APK
+      uses: actions/upload-artifact@v7
+      with:
+        name: apk-kick-migration
+        path: app/build/outputs/apk/release/*.apk

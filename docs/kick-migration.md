@@ -1,0 +1,103 @@
+# Kick migration
+
+Technical notes for the Twitch → Kick migration. Scope, risks and the feature
+classification live in [`KICK_MIGRATION_AUDIT.md`](../KICK_MIGRATION_AUDIT.md).
+
+## Layer
+
+New code lives in `app/src/main/java/com/github/andreyasadchy/xtra/kick/`:
+
+| File | Responsibility |
+|---|---|
+| `KickConfig.kt` | Endpoints, scopes, page limits (no secrets) |
+| `model/KickModels.kt` | Serializable API models, tokens, chat segments |
+| `api/KickApi.kt` | Official public API client (channels, categories, livestreams, users, chat, introspect) |
+| `api/KickWebApi.kt` | Public web API used by kick.com (playback URL, chatroom id) — **unofficial** |
+| `api/KickApiException.kt` | Error mapping incl. 401/403/404/429/5xx |
+| `auth/KickPkce.kt` | RFC 7636 verifier/challenge/state |
+| `auth/KickTokenStore.kt` | AES-256-GCM key in Android Keystore, ciphertext in SharedPreferences |
+| `auth/KickAuthRepository.kt` | OAuth lifecycle + backend token exchanger |
+| `chat/KickChat.kt` | Chat transport (Pusher), official send, deduplication |
+| `player/KickPlaybackRepository.kt` | HLS URL resolution for the existing Media3 player |
+| `KickUiMapper.kt` | Kick models → existing `model/ui` (`Stream`, `Game`, `User`) |
+
+The UI keeps consuming `model/ui` items, so screens do not need to be redesigned.
+
+## OAuth 2.1 (PKCE)
+
+1. The app generates `code_verifier` + S256 `code_challenge` and opens
+   `https://id.kick.com/oauth/authorize?...`.
+2. Kick redirects to the registered redirect URI with `code` and `state`.
+3. The **backend** exchanges the code: Kick's token endpoint requires the
+   `client_secret`, which must never be shipped in the APK.
+4. The backend returns the token JSON; the app stores it encrypted.
+
+Registered scopes (`KickConfig.DEFAULT_SCOPES`): `user:read`, `channel:read`,
+`chat:write`, `events:subscribe`.
+
+### Backend contract (confidential client)
+
+Base URL is configured at runtime (`KickBackendTokenExchanger(backendBaseUrl)`).
+The backend holds `KICK_CLIENT_ID`/`KICK_CLIENT_SECRET` and talks to
+`https://id.kick.com/oauth/token`.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/kick/oauth/token` | `{"grant_type":"authorization_code","code":"...","code_verifier":"...","redirect_uri":"..."}` | Kick token JSON (`access_token`, `refresh_token`, `expires_in`, `scope`, `token_type`) |
+| POST | `/kick/oauth/refresh` | `{"grant_type":"refresh_token","refresh_token":"..."}` | Same token JSON |
+| POST | `/kick/oauth/revoke` | `{"token":"..."}` | `200` |
+
+The backend must not log codes, tokens or secrets. Nothing secret is stored in
+the repository or the APK.
+
+## Chat
+
+- **Sending** is official: `POST /public/v1/chat` with `chat:write`.
+- **Receiving** officially requires the `chat.message.sent` webhook, i.e. a
+  public HTTPS backend that verifies `Kick-Event-Signature` (RSA-SHA256 over
+  `Kick-Event-Message-Id.Kick-Event-Message-Timestamp.rawBody`, public key from
+  `GET /public/v1/public-key`, never hardcoded). The app exposes
+  `KickApi.parseChatWebhook` for that payload.
+- Without a backend, `KickPusherChatTransport` reads chat from the Pusher
+  websocket used by the kick.com web player. This is **unofficial** and may
+  change; it is isolated behind `KickChatTransport`.
+
+## Playback
+
+- Official source: `stream.url` from `GET /public/v1/channels`.
+- Fallback (unofficial, opt-in): `playback_url` from `https://kick.com/api/v2/channels/{slug}`.
+- Existing ExoPlayer + HLS reads the variants from the master playlist; Kick
+  exposes no quality list. No DRM or access control is bypassed.
+
+## Limitations (official Kick API)
+
+No public API for VODs, clips, emotes, badges, follows, chat history or DVR.
+Features that depend on them must be hidden or marked unavailable, never faked.
+
+## Build and test
+
+The APK is built by GitHub Actions. Locally:
+
+```bash
+./gradlew assembleRelease
+./gradlew testDebugUnitTest
+```
+
+Unit tests of the Kick layer: `KickPkceTest`, `KickModelsTest`
+(`app/src/test/java/com/github/andreyasadchy/xtra/kick/`). They cover PKCE
+(RFC vector), JSON parsing, chat segmentation and deduplication; they do not
+cover Android UI.
+
+## Status
+
+| Area | Status |
+|---|---|
+| Kick API client | Implemented (not yet wired to screens) |
+| OAuth PKCE + secure storage | Implemented (backend required for token exchange) |
+| Chat send | Implemented |
+| Chat read | Pusher transport implemented (unofficial); official webhook backend documented |
+| Playback resolution | Implemented (official first, web fallback) |
+| UI models mapping | Implemented |
+| Screens rewiring | Pending |
+| TV / mobile validation | Pending (no device in this environment) |
+| APK verification | Via GitHub Actions |

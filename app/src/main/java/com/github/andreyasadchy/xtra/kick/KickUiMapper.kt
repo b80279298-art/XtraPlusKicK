@@ -1,0 +1,55 @@
+package com.github.andreyasadchy.xtra.kick
+
+import com.github.andreyasadchy.xtra.kick.model.KickCategory
+import com.github.andreyasadchy.xtra.kick.model.KickChannel
+import com.github.andreyasadchy.xtra.kick.model.KickLivestream
+import com.github.andreyasadchy.xtra.model.ui.Game
+import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.model.ui.User
+
+/**
+ * Translates Kick payloads into the platform-neutral UI models the existing
+ * XtraPlus screens already consume, so the interface does not need to be rebuilt.
+ *
+ * Fields with no official Kick equivalent stay null (for example the category
+ * slug) instead of being filled with made-up values.
+ */
+object KickUiMapper {
+
+    fun toStream(item: KickLivestream): Stream = Stream(
+        id = item.id,
+        channelId = item.broadcasterUser?.id?.toString(),
+        channelLogin = item.channel?.slug,
+        channelName = item.broadcasterUser?.username,
+        channelImageURL = item.broadcasterUser?.profilePicture,
+        gameId = item.category?.id?.toString(),
+        gameSlug = null,
+        gameName = item.category?.name,
+        title = item.title,
+        thumbnailURL = item.thumbnail,
+        createdAt = item.startedAt,
+        viewerCount = item.viewerCount,
+        tags = item.tags,
+        language = item.languageCode,
+    )
+
+    fun toGame(category: KickCategory): Game = Game(
+        id = category.id.toString(),
+        slug = null,
+        name = category.name,
+        boxArtURL = category.thumbnail,
+        viewerCount = category.viewerCount,
+    )
+
+    fun toUser(channel: KickChannel): User = User(
+        id = channel.broadcasterUserId.toString(),
+        login = channel.slug,
+        name = channel.slug,
+        profileImageURL = null,
+        bannerImageURL = channel.bannerPicture,
+        isLive = channel.stream?.isLive == true,
+        liveGame = channel.category?.name,
+        liveViewers = channel.stream?.viewerCount,
+        broadcastTitle = channel.streamTitle,
+    )
+}
