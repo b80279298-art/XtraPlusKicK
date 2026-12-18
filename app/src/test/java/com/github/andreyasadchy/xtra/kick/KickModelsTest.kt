@@ -48,6 +48,25 @@ class KickModelsTest {
     }
 
     @Test
+    fun parsesWebChannelWithVerifiedFieldTypes() {
+        // Trimmed from a real 200 response of kick.com/api/v2/channels/xqc (2026-12-18):
+        // followers_count is a string, banner/chatroom/livestream are nested objects.
+        val body = """
+            {"id":668,"slug":"xqc","followers_count":"2033401","verified":true,
+            "playback_url":"https://example.invalid/master.m3u8",
+            "banner_image":{"url":"https://files.kick.com/images/channel/668/banner"},
+            "chatroom":{"id":668},"livestream":null,
+            "user":{"id":676,"username":"xQc","profile_pic":"https://files.kick.com/images/user/676/pic.webp"}}
+        """.trimIndent()
+        val channel = json.decodeFromString<com.github.andreyasadchy.xtra.kick.api.KickWebChannel>(body)
+        assertEquals(2033401, channel.followersCount?.toInt())
+        assertEquals(668L, channel.chatroom?.id)
+        assertEquals(676L, channel.user?.id)
+        assertTrue(channel.verified == true)
+        assertNull(channel.livestream)
+    }
+
+    @Test
     fun parsesChatWebhook() {
         val body = """
             {"message_id":"msg-1","content":"hello [emote:4148074:HYPERCLAP]",

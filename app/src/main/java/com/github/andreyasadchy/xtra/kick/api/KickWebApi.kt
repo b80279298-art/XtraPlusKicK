@@ -18,6 +18,7 @@ data class KickWebChatroom(val id: Long? = null)
 
 @Serializable
 data class KickWebUser(
+    val id: Long? = null,
     val username: String? = null,
     @SerialName("profile_pic") val profilePic: String? = null,
 )
@@ -43,6 +44,9 @@ data class KickWebLivestream(
 data class KickWebChannel(
     val id: Long? = null,
     val slug: String? = null,
+    val verified: Boolean? = null,
+    /** The web API sends this as a JSON string, not a number. */
+    @SerialName("followers_count") val followersCount: String? = null,
     @SerialName("playback_url") val playbackUrl: String? = null,
     @SerialName("banner_image") val bannerImage: KickWebImage? = null,
     @SerialName("chatroom") val chatroom: KickWebChatroom? = null,

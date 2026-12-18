@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.kick
 
+import com.github.andreyasadchy.xtra.kick.api.KickWebChannel
 import com.github.andreyasadchy.xtra.kick.model.KickCategory
 import com.github.andreyasadchy.xtra.kick.model.KickChannel
 import com.github.andreyasadchy.xtra.kick.model.KickLivestream
@@ -51,5 +52,19 @@ object KickUiMapper {
         liveGame = channel.category?.name,
         liveViewers = channel.stream?.viewerCount,
         broadcastTitle = channel.streamTitle,
+    )
+
+    /** Maps the verified public web channel payload (unofficial API). */
+    fun toUser(channel: KickWebChannel): User = User(
+        id = channel.user?.id?.toString() ?: channel.id?.toString(),
+        login = channel.slug,
+        name = channel.user?.username ?: channel.slug,
+        profileImageURL = channel.user?.profilePic,
+        bannerImageURL = channel.bannerImage?.url,
+        followerCount = channel.followersCount?.toIntOrNull(),
+        isLive = channel.livestream?.isLive == true,
+        liveGame = channel.livestream?.categories?.firstOrNull()?.name,
+        liveViewers = channel.livestream?.viewerCount,
+        broadcastTitle = channel.livestream?.sessionTitle,
     )
 }
