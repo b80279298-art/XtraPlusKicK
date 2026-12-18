@@ -211,8 +211,8 @@ class TvSeekPreview(
         )
         addView(localClockTextView)
     }
-    private val previewWidth = (240 * density).toInt()
-    private val previewHeight = (135 * density).toInt()
+    private var previewWidth = (240 * density).toInt()
+    private var previewHeight = (135 * density).toInt()
     private val hideAction = Runnable { hide() }
 
     // the hidden player takes a video decoder: it is let go when the timeline is not used anymore
@@ -221,6 +221,11 @@ class TvSeekPreview(
     private var startEpochMs: Long? = null
 
     init {
+        val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(container.context)
+        val isPortrait = container.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val (wDp, hDp) = computePreviewSizeDp(isTv = isTv, isPortrait = isPortrait)
+        previewWidth = (wDp * density).toInt()
+        previewHeight = (hDp * density).toInt()
         frame.addView(imageView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(
             chapterLabel,
@@ -228,6 +233,23 @@ class TvSeekPreview(
         )
         container.addView(frame, ViewGroup.LayoutParams(previewWidth, previewHeight))
         container.addView(seekInfoBox, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun syncPreviewDimensions() {
+        val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(container.context)
+        val isPortrait = !isTv && container.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val (wDp, hDp) = computePreviewSizeDp(isTv = isTv, isPortrait = isPortrait)
+        val targetW = (wDp * density).toInt()
+        val targetH = (hDp * density).toInt()
+        if (previewWidth != targetW || previewHeight != targetH) {
+            previewWidth = targetW
+            previewHeight = targetH
+            frame.layoutParams = frame.layoutParams?.apply {
+                width = targetW
+                height = targetH
+            } ?: ViewGroup.LayoutParams(targetW, targetH)
+            frame.requestLayout()
+        }
     }
 
     fun setStartEpochMs(epochMs: Long?) {
@@ -656,6 +678,7 @@ class TvSeekPreview(
 
     /** Above the timeline, following the scrubber. */
     private fun place(position: Long, duration: Long, showThumbnail: Boolean) {
+        syncPreviewDimensions()
         val barLocation = IntArray(2)
         val containerLocation = IntArray(2)
         timeBar.getLocationInWindow(barLocation)
@@ -673,7 +696,7 @@ class TvSeekPreview(
             val edgeMargin = 16f * density
             val maxPillX = (container.width - pillW - edgeMargin).coerceAtLeast(edgeMargin)
             seekInfoBox.translationX = (scrubberX - pillW / 2f).coerceIn(edgeMargin, maxPillX)
-            val pillY = nextBottomY - pillH
+            val pillY = (nextBottomY - pillH).coerceAtLeast(6f * density)
             seekInfoBox.translationY = pillY
             nextBottomY = pillY - 6f * density
         }
@@ -686,8 +709,10 @@ class TvSeekPreview(
             } else {
                 chapterLabel.visibility = View.GONE
             }
-            frame.translationX = (scrubberX - previewWidth / 2f).coerceIn(0f, (container.width - previewWidth).toFloat().coerceAtLeast(0f))
-            frame.translationY = nextBottomY - previewHeight
+            val hMargin = 6f * density
+            val maxThumbX = (container.width - previewWidth - hMargin).coerceAtLeast(hMargin)
+            frame.translationX = (scrubberX - previewWidth / 2f).coerceIn(hMargin, maxThumbX)
+            frame.translationY = (nextBottomY - previewHeight).coerceAtLeast(6f * density)
             frame.visibility = View.VISIBLE
         } else {
             frame.visibility = View.GONE
@@ -752,6 +777,15 @@ class TvSeekPreview(
     }
 
     companion object {
+        /** Responsive seekbar preview thumbnail size in dp: 240x135 TV, 160x90 mobile landscape, 112x63 mobile portrait. */
+        internal fun computePreviewSizeDp(isTv: Boolean, isPortrait: Boolean): Pair<Int, Int> {
+            return when {
+                isTv -> 240 to 135
+                isPortrait -> 112 to 63
+                else -> 160 to 90
+            }
+        }
+
         fun showChaptersPanel(
             context: Context,
             title: String,

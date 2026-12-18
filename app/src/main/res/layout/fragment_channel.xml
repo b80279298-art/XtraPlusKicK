@@ -353,6 +353,20 @@
                         app:tint="@android:color/white"
                         tools:visibility="visible" />
 
+                    <ImageButton
+                        android:id="@+id/mobileFavoriteBtn"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/mobile_channel_icon_btn_bg"
+                        android:contentDescription="@string/tv_favorite_add"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/tv_ic_star_outline"
+                        android:visibility="gone"
+                        app:tint="@android:color/white"
+                        tools:visibility="visible" />
+
                 </LinearLayout>
 
             </LinearLayout>

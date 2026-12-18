@@ -52,6 +52,7 @@ class FollowedChannelsViewModel(
             FollowedChannelsDataSource(
                 userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
                 sort = when (sort) {
+                    FollowedChannelsSortDialog.SORT_MOST_WATCHED -> "most_watched"
                     FollowedChannelsSortDialog.SORT_FOLLOWED_AT -> "created_at"
                     FollowedChannelsSortDialog.SORT_ALPHABETICALLY -> "login"
                     FollowedChannelsSortDialog.SORT_LAST_BROADCAST -> "last_broadcast"
@@ -75,6 +76,11 @@ class FollowedChannelsViewModel(
                 favorites = com.github.andreyasadchy.xtra.ui.tv.TvFavorites.run {
                     load(applicationContext)
                     items.value.map { it.login }
+                },
+                watchTimesByLogin = if (sort == FollowedChannelsSortDialog.SORT_MOST_WATCHED) {
+                    com.github.andreyasadchy.xtra.ui.tv.TvStats.watchTimesByLogin(applicationContext)
+                } else {
+                    emptyMap()
                 },
             )
         }.flow

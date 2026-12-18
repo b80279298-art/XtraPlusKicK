@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">Przewidywania (na czacie)</string>
     <string name="tv_prediction_hide_banner">Ukryj baner</string>
     <string name="tv_prediction_banner_hidden">Ukryto baner przewidywania</string>
+    <string name="tv_screen_off">Wyłącz ekran</string>
+    <string name="tv_screen_off_summary">Całkowicie wygasza ekran z zachowaniem dźwięku (naciśnij dowolny przycisk, aby wybudzić)</string>
+    <string name="player_hold_speed_2x">Przytrzymaj dla prędkości 2×</string>
+    <string name="player_hold_speed_2x_summary">Przytrzymaj palec na wideo, aby odtwarzać z prędkością 2× w VOD i opóźnionych transmisjach</string>
+    <string name="sort_most_watched">Najczęściej oglądane przeze mnie</string>
 </resources>

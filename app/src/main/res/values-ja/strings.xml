@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">予想（チャット内）</string>
     <string name="tv_prediction_hide_banner">バナーを非表示</string>
     <string name="tv_prediction_banner_hidden">予想バナーを非表示にしました</string>
+    <string name="tv_screen_off">画面オフ</string>
+    <string name="tv_screen_off_summary">音声を再生したまま画面を完全に黒くします（いずれかのキーで復帰）</string>
+    <string name="player_hold_speed_2x">長押しで2倍速</string>
+    <string name="player_hold_speed_2x_summary">VODや追いかけ再生中の動画を長押しすると2倍速で再生します</string>
+    <string name="sort_most_watched">自分がよく見る順</string>
 </resources>

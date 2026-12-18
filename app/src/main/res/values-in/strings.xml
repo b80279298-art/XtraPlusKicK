@@ -1641,4 +1641,9 @@
     <string name="tv_chat_predictions_in_chat">Prediksi (di obrolan)</string>
     <string name="tv_prediction_hide_banner">Sembunyikan spanduk</string>
     <string name="tv_prediction_banner_hidden">Spanduk prediksi disembunyikan</string>
+    <string name="tv_screen_off">Matikan layar</string>
+    <string name="tv_screen_off_summary">Membuat layar benar-benar hitam sambil tetap memutar audio (tekan tombol apa saja untuk menyalakan)</string>
+    <string name="player_hold_speed_2x">Tahan untuk kecepatan 2×</string>
+    <string name="player_hold_speed_2x_summary">Tekan dan tahan video untuk memutar pada kecepatan 2× di VOD dan siaran tertunda</string>
+    <string name="sort_most_watched">Paling sering saya tonton</string>
 </resources>

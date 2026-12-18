@@ -17,6 +17,14 @@
         app:showAsAction="ifRoom"
         tools:visible="true" />
     <item
+        android:id="@+id/favoriteButton"
+        android:icon="@drawable/tv_ic_star_outline"
+        android:title="@string/tv_favorite_add"
+        android:visible="false"
+        app:iconTint="?attr/colorControlNormal"
+        app:showAsAction="ifRoom"
+        tools:visible="true" />
+    <item
         android:id="@+id/search"
         android:icon="@drawable/baseline_search_black_24"
         android:title="@string/search"

@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">Pronostici (in chat)</string>
     <string name="tv_prediction_hide_banner">Nascondi banner</string>
     <string name="tv_prediction_banner_hidden">Banner del pronostico nascosto</string>
+    <string name="tv_screen_off">Spegni schermo</string>
+    <string name="tv_screen_off_summary">Rende lo schermo completamente nero mantenendo l\'audio attivo (premi un tasto qualsiasi per riattivare)</string>
+    <string name="player_hold_speed_2x">Tieni premuto per velocità 2×</string>
+    <string name="player_hold_speed_2x_summary">Tieni premuto sul video per riprodurre a velocità 2× su VOD e dirette in differita</string>
+    <string name="sort_most_watched">Più guardati da me</string>
 </resources>

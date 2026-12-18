@@ -592,6 +592,10 @@ class ExoPlayerFragment : PlayerFragment() {
         playbackService?.setVideoHidden(hidden)
     }
 
+    override fun setTvBlackoutVideoDisabled(disabled: Boolean) {
+        playbackService?.setTvBlackoutVideoDisabled(disabled)
+    }
+
     override fun setDucked(ducked: Boolean) {
         playbackService?.setDucked(ducked)
     }

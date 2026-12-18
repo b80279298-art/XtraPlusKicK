@@ -26,6 +26,7 @@ class FollowedChannelsDataSource(
     /** TV: the channels live first (the favorites first, then by viewers), then the favorites, then the others. */
     private val liveFirst: Boolean = false,
     private val favorites: List<String> = emptyList(),
+    private val watchTimesByLogin: Map<String, Long> = emptyMap(),
 ) : PagingSource<Int, User>() {
     private var api: String? = null
     private var offset: String? = null
@@ -189,11 +190,37 @@ class FollowedChannelsDataSource(
                     }
                 }
             }
-            val sorted = sortBase(list, sort, order)
+            var finalNextKey = result?.nextKey
+            if (sort == "most_watched") {
+                var pages = 0
+                while (finalNextKey != null && !offset.isNullOrBlank() && pages < 4) {
+                    pages++
+                    val extra = runCatching {
+                        loadFromApi(LoadParams.Append(finalNextKey, 100, false)) as? LoadResult.Page
+                    }.getOrNull() ?: break
+                    extra.data.forEach { user ->
+                        if (list.none { it.id == user.id }) {
+                            user.accountFollow = true
+                            list.add(user)
+                        }
+                    }
+                    finalNextKey = extra.nextKey
+                }
+                finalNextKey = null
+            }
+            val sorted = if (sort == "most_watched") {
+                com.github.andreyasadchy.xtra.ui.tv.TvStats.sortUsersByMostWatched(
+                    users = list,
+                    watchTimesByLogin = watchTimesByLogin,
+                    ascending = order == "asc",
+                )
+            } else {
+                sortBase(list, sort, order)
+            }
             LoadResult.Page(
                 data = applyLiveStatusAndSort(sorted),
                 prevKey = null,
-                nextKey = result?.nextKey
+                nextKey = finalNextKey
             )
         }
     }

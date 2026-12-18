@@ -1640,4 +1640,9 @@
     <string name="tv_chat_predictions_in_chat">競猜（聊天室內）</string>
     <string name="tv_prediction_hide_banner">隱藏橫幅</string>
     <string name="tv_prediction_banner_hidden">已隱藏競猜橫幅</string>
+    <string name="tv_screen_off">關閉螢幕</string>
+    <string name="tv_screen_off_summary">保持音訊播放的同時將螢幕完全黑屏（按任意鍵喚醒）</string>
+    <string name="player_hold_speed_2x">長按 2× 倍速</string>
+    <string name="player_hold_speed_2x_summary">在重播或延遲直播中長按畫面以 2× 速度播放</string>
+    <string name="sort_most_watched">我最常看的</string>
 </resources>

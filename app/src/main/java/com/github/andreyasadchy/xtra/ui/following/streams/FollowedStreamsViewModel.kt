@@ -64,6 +64,11 @@ class FollowedStreamsViewModel(
         enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
         networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
         sort = sortState.value,
+        watchTimesByLogin = if (sortState.value == "most_watched") {
+            com.github.andreyasadchy.xtra.ui.tv.TvStats.watchTimesByLogin(applicationContext)
+        } else {
+            emptyMap()
+        },
     )
 
     companion object {

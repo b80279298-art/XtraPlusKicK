@@ -458,6 +458,70 @@ object TvStats {
             since = prefs.getLong(SINCE, 0),
         )
     }
+
+    /**
+     * Cumulative watch time per channel login (lowercase key -> milliseconds) from local watch stats,
+     * including any unflushed in-memory updates.
+     */
+    @Synchronized
+    fun watchTimesByLogin(context: Context): Map<String, Long> {
+        val appCtx = context.applicationContext
+        val currentPrefs = prefsName(appCtx)
+        val result = HashMap<String, Long>()
+        val streamers = JSONObject(prefs(appCtx).getString(STREAMERS, null) ?: "{}")
+        streamers.keys().forEach { key ->
+            val ms = streamers.optLong(key, 0L)
+            if (ms > 0L && key.isNotBlank()) {
+                val norm = key.lowercase()
+                result[norm] = (result[norm] ?: 0L) + ms
+            }
+        }
+        if (pendingPrefsName == null || pendingPrefsName == currentPrefs) {
+            for (op in pendingOps) {
+                if (op is PendingOp.WatchTime && !op.channelLogin.isNullOrBlank() && op.ms > 0L) {
+                    val norm = op.channelLogin.lowercase()
+                    result[norm] = (result[norm] ?: 0L) + op.ms
+                }
+            }
+        }
+        return result
+    }
+
+    /** Sorts live streams by user's cumulative watch time descending, breaking ties by viewer count then name. */
+    internal fun sortStreamsByMostWatched(
+        streams: List<com.github.andreyasadchy.xtra.model.ui.Stream>,
+        watchTimesByLogin: Map<String, Long>,
+    ): List<com.github.andreyasadchy.xtra.model.ui.Stream> {
+        return streams.sortedWith(
+            compareByDescending<com.github.andreyasadchy.xtra.model.ui.Stream> {
+                it.channelLogin?.lowercase()?.let { key -> watchTimesByLogin[key] } ?: 0L
+            }.thenByDescending { it.viewerCount ?: 0 }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.channelName ?: it.channelLogin ?: "" }
+        )
+    }
+
+    /** Sorts followed channels by user's cumulative watch time (desc or asc), breaking ties cleanly. */
+    internal fun sortUsersByMostWatched(
+        users: List<com.github.andreyasadchy.xtra.model.ui.User>,
+        watchTimesByLogin: Map<String, Long>,
+        ascending: Boolean = false,
+    ): List<com.github.andreyasadchy.xtra.model.ui.User> {
+        val watchTimeOf = { user: com.github.andreyasadchy.xtra.model.ui.User ->
+            user.login?.lowercase()?.let { key -> watchTimesByLogin[key] } ?: 0L
+        }
+        return if (ascending) {
+            users.sortedWith(
+                compareBy<com.github.andreyasadchy.xtra.model.ui.User> { watchTimeOf(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name ?: it.login ?: "" }
+            )
+        } else {
+            users.sortedWith(
+                compareByDescending<com.github.andreyasadchy.xtra.model.ui.User> { watchTimeOf(it) }
+                    .thenByDescending { it.lastBroadcast ?: "" }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name ?: it.login ?: "" }
+            )
+        }
+    }
 }
 
 /**

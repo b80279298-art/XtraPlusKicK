@@ -1641,4 +1641,9 @@
     <string name="tv_chat_predictions_in_chat">Tahminler (sohbette)</string>
     <string name="tv_prediction_hide_banner">Afişi gizle</string>
     <string name="tv_prediction_banner_hidden">Tahmin afişi gizlendi</string>
+    <string name="tv_screen_off">Ekranı kapat</string>
+    <string name="tv_screen_off_summary">Ses çalmaya devam ederken ekranı tamamen karartır (uyandırmak için herhangi bir tuşa basın)</string>
+    <string name="player_hold_speed_2x">2× hız için basılı tut</string>
+    <string name="player_hold_speed_2x_summary">VOD\'larda ve geriden izlenen yayınlarda 2× hızda oynatmak için videoya basılı tutun</string>
+    <string name="sort_most_watched">En çok izlediklerim</string>
 </resources>
