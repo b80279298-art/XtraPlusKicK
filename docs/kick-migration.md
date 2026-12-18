@@ -74,6 +74,25 @@ the repository or the APK.
 No public API for VODs, clips, emotes, badges, follows, chat history or DVR.
 Features that depend on them must be hidden or marked unavailable, never faked.
 
+## Environment probes (2026-12-18)
+
+| Probe | Result |
+|---|---|
+| `GET https://api.kick.com/public/v1/channels?slug=...` without token | `401 Unauthorized` |
+| `GET https://api.kick.com/public/v2/livestreams` without token | `401 Unauthorized` |
+| `GET https://kick.com/api/v2/channels/{slug}` | `200`, includes `playback_url`, `chatroom`, `livestream` |
+| Pusher websocket host | reachable (`426 Upgrade Required` on plain HTTPS, as expected) |
+
+So the official API always needs an app or user token; without Kick credentials
+only the unofficial web channel lookup works.
+
+## Redirect URI
+
+Suggested redirect for the Kick app: custom scheme `xtrakick://oauth`
+(intent filter to be added to the manifest when the client id is wired).
+The client id is public and may be stored in preferences; the client secret
+must only live in the backend environment.
+
 ## Build and test
 
 The APK is built by GitHub Actions. Locally:
