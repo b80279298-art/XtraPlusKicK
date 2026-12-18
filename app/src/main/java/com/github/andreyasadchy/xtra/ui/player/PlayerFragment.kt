@@ -433,7 +433,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
             }
         } else {
-            if (zone < 0) rewind() else fastForward()
+            if (performVodOrDvrStep(isForward = zone > 0, stepSec = stepSec)) {
+                return true
+            }
         }
 
         val overlayWidth = (b.playerLayout.width * 0.42f).toInt().coerceAtLeast((120 * resources.displayMetrics.density).toInt())
@@ -499,6 +501,41 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 val cur = (uptime - shiftBehindMs).coerceIn(0L, uptime)
                 commitMobileLiveSeek((cur - totalSec * 1000L).coerceAtLeast(0L))
             }
+        }
+    }
+
+    /**
+     * Steps backward or forward on a VOD / DVR VOD using the current effective display position (including
+     * pending seeks from rapid consecutive taps). When stepping forward in a Live DVR VOD reaches within
+     * [LIVE_EDGE_MS] of the end (same threshold as the seekbar), switches seamlessly back to the live stream
+     * and returns true.
+     */
+    private fun performVodOrDvrStep(isForward: Boolean, stepSec: Long): Boolean {
+        val curPos = getCurrentPosition()
+        val duration = getTotalDuration() ?: 0L
+        val stepMs = stepSec.coerceAtLeast(1L) * 1000L
+        if (isForward) {
+            val dvrStream = getTvDvrStream()
+            if (dvrStream != null && curPos != null && shouldReturnToLiveFromDvrStep(curPos, stepMs, duration)) {
+                cancelOrEndHoldFor2xSpeed(restoreSpeed = false)
+                commitAndHideDoubleTapSeek(commitLiveDvr = false)
+                (activity as? MainActivity)?.startStream(dvrStream)
+                return true
+            }
+            if (curPos != null && !isCasting) {
+                val target = if (duration > 0L) (curPos + stepMs).coerceAtMost(duration) else curPos + stepMs
+                seek(target)
+            } else {
+                fastForward()
+            }
+            return false
+        } else {
+            if (curPos != null && !isCasting) {
+                seek((curPos - stepMs).coerceAtLeast(0L))
+            } else {
+                rewind()
+            }
+            return false
         }
     }
 
@@ -944,13 +981,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         showLoadingPicture()
-        if (isTv) {
-            viewLifecycleOwner.lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        kotlinx.coroutines.delay(1000L)
-                        checkTvDvrCaughtUp()
-                    }
+        viewLifecycleOwner.lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(1000L)
+                    checkTvDvrCaughtUp()
                 }
             }
         }
@@ -1597,8 +1632,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 rewind.text = formatSideSeekLabel(initialRewindSec, isForward = false)
                 rewind.setOnClickListener {
                     showController(force = true)
+                    val configuredSec = requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
                     if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
-                        val configuredSec = requireContext().prefs().getString(C.PLAYER_REWIND, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
                         if (isExperimentalVodActive()) {
                             val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
                             if (edge > 0L) {
@@ -1615,15 +1650,15 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             }
                         }
                     } else {
-                        rewind()
+                        performVodOrDvrStep(isForward = false, stepSec = configuredSec)
                     }
                 }
                 val initialForwardSec = requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
                 fastForward.text = formatSideSeekLabel(initialForwardSec, isForward = true)
                 fastForward.setOnClickListener {
                     showController(force = true)
+                    val configuredSec = requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
                     if (!isTv && playbackService?.type == BasePlaybackService.STREAM && isTvLiveTimeline() && !isCasting) {
-                        val configuredSec = requireContext().prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull()?.coerceIn(1L, 3600L) ?: 10L
                         if (isExperimentalVodActive()) {
                             val edge = (playbackService as? ExoPlayerService)?.getExperimentalDisplayEdgeMs() ?: 0L
                             if (edge > 0L) {
@@ -1639,7 +1674,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             }
                         }
                     } else {
-                        fastForward()
+                        performVodOrDvrStep(isForward = true, stepSec = configuredSec)
                     }
                 }
                 if (isTv) {
@@ -3964,6 +3999,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val duration = getTotalDuration()?.takeIf { it > LIVE_EDGE_MS * 2 } ?: return
         val position = getCurrentPosition() ?: return
         if (position >= duration - DVR_CAUGHT_UP_MS) {
+            cancelOrEndHoldFor2xSpeed(restoreSpeed = false)
+            commitAndHideDoubleTapSeek(commitLiveDvr = false)
             (activity as? MainActivity)?.startStream(dvrStream)
         }
     }
@@ -12879,6 +12916,19 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 else -> "$mins min $rem s"
             }
             return if (isForward) "+$body »" else "« -$body"
+        }
+
+        /**
+         * Returns true when stepping forward by [stepMs] from [currentPosMs] inside a Live DVR VOD reaches
+         * within [LIVE_EDGE_MS] (20s) of [durationMs] — matching the seekbar live-return threshold.
+         */
+        internal fun shouldReturnToLiveFromDvrStep(
+            currentPosMs: Long,
+            stepMs: Long,
+            durationMs: Long,
+        ): Boolean {
+            if (durationMs <= 0L || stepMs <= 0L) return false
+            return currentPosMs + stepMs >= durationMs - LIVE_EDGE_MS
         }
     }
 }

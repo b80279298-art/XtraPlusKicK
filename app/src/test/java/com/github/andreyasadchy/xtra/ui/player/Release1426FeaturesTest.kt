@@ -197,6 +197,19 @@ class Release1426FeaturesTest {
         assertEquals("« -2 min 10 s", PlayerFragment.formatDoubleTapSeekDelta(130L, isForward = false))
     }
 
+    @Test
+    fun dvrForwardStep_returnsToLiveWhenReachingEndOfDvrVod() {
+        val duration = 3_600_000L // 1h DVR VOD
+        // Still 45s behind -> step +10s lands at -35s -> stays in DVR
+        assertFalse(PlayerFragment.shouldReturnToLiveFromDvrStep(duration - 45_000L, 10_000L, duration))
+        // 25s behind -> step +10s lands at -15s (within 20s LIVE_EDGE_MS) -> returns to Live!
+        assertTrue(PlayerFragment.shouldReturnToLiveFromDvrStep(duration - 25_000L, 10_000L, duration))
+        // Already near end (5s behind) -> step +10s -> returns to Live!
+        assertTrue(PlayerFragment.shouldReturnToLiveFromDvrStep(duration - 5_000L, 10_000L, duration))
+        // Invalid duration -> never switches
+        assertFalse(PlayerFragment.shouldReturnToLiveFromDvrStep(10_000L, 10_000L, 0L))
+    }
+
     // --- Feature 7: Responsive Seekbar Preview Thumbnails ---
 
     @Test
