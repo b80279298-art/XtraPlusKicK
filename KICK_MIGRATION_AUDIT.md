@@ -209,12 +209,12 @@ Cada etapa é um commit pequeno na branch; nenhum push para o upstream.
 | Funcionalidade | Situação na versão Kick |
 |---|---|
 | Navegação | Pendente de religação (UI preservada) |
-| Canais | Pendente (API mapeada) |
+| Canais | Tela de canal religada: cabeçalho (canal, usuário, stream ao vivo), abas sem suporte ocultas e chat lido via Pusher quando o canal é Kick |
 | Categorias | Pendente (API mapeada) |
 | Busca | Parcial possível (somente categoria/slug) |
 | Autenticação | Pendente (arquitetura definida) |
-| Player | Pendente (HLS a integrar) |
-| Chat | Envio oficial; leitura depende de backend/Pusher |
+| Player | HLS da Kick usado quando a Twitch não emite token; chat do player desligado para streams Kick |
+| Chat | Leitura via Pusher ligada na tela de canal; envio oficial depende de auth Kick na UI |
 | Multistream | Preservável |
 | PiP | Preservável |
 | Histórico | Preservado (local) |

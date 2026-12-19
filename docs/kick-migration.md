@@ -61,6 +61,10 @@ the repository or the APK.
 - Without a backend, `KickPusherChatTransport` reads chat from the Pusher
   websocket used by the kick.com web player. This is **unofficial** and may
   change; it is isolated behind `KickChatTransport`.
+- In the app, the chat tab of a channel resolved through Kick (`ChatFragment`
+  argument `isKick`) reads through `KickChatClient`. The Twitch-only parts
+  (emotes, badges, PubSub, 7TV, recent messages, sending) are skipped: sending
+  waits for Kick OAuth in the UI.
 
 ## Playback
 
@@ -68,6 +72,10 @@ the repository or the APK.
 - Fallback (unofficial, opt-in): `playback_url` from `https://kick.com/api/v2/channels/{slug}`.
 - Existing ExoPlayer + HLS reads the variants from the master playlist; Kick
   exposes no quality list. No DRM or access control is bypassed.
+- In the player, `ExoPlayerService.loadStreamPlaylistUrl` tries Kick when
+  Twitch issues no playback token for the login (the channel does not exist
+  there). `Stream.source = "kick"` marks the streams mapped from Kick and
+  disables Twitch chat in the player for them.
 
 ## Limitations (official Kick API)
 
@@ -111,12 +119,12 @@ cover Android UI.
 
 | Area | Status |
 |---|---|
-| Kick API client | Implemented (not yet wired to screens) |
+| Kick API client | Implemented (wired to the channel screen) |
 | OAuth PKCE + secure storage | Implemented (backend required for token exchange) |
-| Chat send | Implemented |
-| Chat read | Pusher transport implemented (unofficial); official webhook backend documented |
-| Playback resolution | Implemented (official first, web fallback) |
+| Chat send | Implemented in the layer (UI waits for Kick OAuth) |
+| Chat read | Pusher transport wired into the channel and player chat tabs |
+| Playback resolution | Implemented (official first, web fallback); player falls back to Kick when Twitch has no token |
 | UI models mapping | Implemented |
-| Screens rewiring | Pending |
+| Screens rewiring | In progress: channel screen (header, tabs, chat) and player chat/HLS |
 | TV / mobile validation | Pending (no device in this environment) |
 | APK verification | Via GitHub Actions |
