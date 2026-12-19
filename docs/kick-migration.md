@@ -125,6 +125,16 @@ Unit tests of the Kick layer: `KickPkceTest`, `KickModelsTest`
 (RFC vector), JSON parsing, chat segmentation and deduplication; they do not
 cover Android UI.
 
+## Próximos passos (quando houver client ID / backend)
+
+Os pontos de extensão já estão no código; nada precisa ser reestruturado:
+
+- **Login**: `KickPkce` + `KickAuthRepository` (troca do código pelo backend); a UI entraria nos Ajustes.
+- **Token**: `KickTokenStore` (keystore) já é lido por `XtraModule.kickApi`, então a API oficial passa a autenticar sozinha; um refresh pode entrar no mesmo lambda.
+- **Listas**: `KickStreamsDataSource` e `KickGamesDataSource` prontos para as telas de diretório e categorias.
+- **Envio de chat**: `KickApi.sendChatMessage` já implementado; falta habilitar a caixa quando houver token.
+- **Leitura oficial de chat**: webhook `chat.message.sent` num backend público.
+
 ## Status
 
 | Area | Status |

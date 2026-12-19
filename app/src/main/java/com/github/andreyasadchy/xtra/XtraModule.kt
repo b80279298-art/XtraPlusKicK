@@ -11,6 +11,7 @@ import com.github.andreyasadchy.xtra.db.AppDatabase
 import com.github.andreyasadchy.xtra.kick.KickRepository
 import com.github.andreyasadchy.xtra.kick.api.KickApi
 import com.github.andreyasadchy.xtra.kick.api.KickWebApi
+import com.github.andreyasadchy.xtra.kick.auth.KickTokenStore
 import com.github.andreyasadchy.xtra.kick.chat.KickChatClient
 import com.github.andreyasadchy.xtra.kick.chat.KickPusherChatTransport
 import com.github.andreyasadchy.xtra.kick.player.KickPlaybackRepository
@@ -457,8 +458,17 @@ class XtraModule(application: Application) {
         HelixRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json)
     }
 
+    /**
+     * Encrypted Kick tokens. Empty until the OAuth backend and the login UI
+     * exist (they need a Kick client ID); everything else already reads it.
+     */
+    val kickTokenStore by lazy {
+        KickTokenStore(application, json)
+    }
+
     val kickApi by lazy {
-        KickApi(okHttpClient.value, json)
+        // A token refresh can be plugged into this lambda later.
+        KickApi(okHttpClient.value, json) { kickTokenStore.load()?.accessToken }
     }
 
     val kickWebApi by lazy {
