@@ -14,9 +14,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.kick.KickConfig
 import com.github.andreyasadchy.xtra.kick.chat.KickChatClient
 import com.github.andreyasadchy.xtra.kick.chat.KickChatListener
 import com.github.andreyasadchy.xtra.kick.model.KickChatMessage
+import com.github.andreyasadchy.xtra.kick.model.KickChatSegment
+import com.github.andreyasadchy.xtra.kick.model.parseKickChatContent
 import com.github.andreyasadchy.xtra.model.chat.Badge
 import com.github.andreyasadchy.xtra.model.chat.ChannelPointReward
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
@@ -2011,15 +2014,16 @@ class ChatViewModel(
         val sender = message.sender
         val username = sender?.username?.takeIf { it.isNotBlank() }
         val reply = message.repliesTo
+        val (content, emotes) = kickContentAndEmotes(message.content)
         return ChatMessage(
             type = if (reply != null) ChatMessage.REPLY_MESSAGE else ChatMessage.USER_MESSAGE,
             id = message.stableId,
-            userId = sender?.userId?.toString(),
+            userId = sender?.userId?.toString() ?: sender?.id?.toString(),
             userLogin = username,
             userName = username,
-            message = message.content,
+            message = content,
             color = sender?.identity?.color ?: sender?.identity?.usernameColor,
-            msgId = message.stableId,
+            emotes = emotes,
             reply = reply?.let {
                 Reply(
                     threadParentId = it.messageId,
@@ -2029,6 +2033,58 @@ class ChatViewModel(
                 )
             },
         )
+    }
+
+    /**
+     * Kick writes emotes inline as `[emote:id:name]`: the text keeps the name
+     * (as its own word) and each emote is registered in [localTwitchEmotes],
+     * where the chat adapter resolves Twitch emotes by id, with its Kick image.
+     */
+    private fun kickContentAndEmotes(raw: String): Pair<String, List<TwitchEmote>?> {
+        if (!raw.contains("[emote:")) {
+            return raw to null
+        }
+        val builder = StringBuilder(raw.length)
+        val emotes = mutableListOf<TwitchEmote>()
+        var codePoints = 0
+        val segments = parseKickChatContent(raw)
+        segments.forEachIndexed { index, segment ->
+            when (segment) {
+                is KickChatSegment.Text -> {
+                    builder.append(segment.text)
+                    codePoints += segment.text.codePointCount(0, segment.text.length)
+                }
+                is KickChatSegment.Emote -> {
+                    if (builder.isNotEmpty() && !builder.last().isWhitespace()) {
+                        builder.append(' ')
+                        codePoints++
+                    }
+                    val nameLength = segment.name.codePointCount(0, segment.name.length)
+                    val url = "${KickConfig.EMOTE_CDN_URL}/${segment.id}/fullsize"
+                    synchronized(localTwitchEmotes) {
+                        if (localTwitchEmotes.none { it.id == segment.id }) {
+                            localTwitchEmotes += TwitchEmote(
+                                id = segment.id,
+                                name = segment.name,
+                                url1x = url,
+                                url2x = url,
+                                url3x = url,
+                                url4x = url,
+                            )
+                        }
+                    }
+                    emotes += TwitchEmote(id = segment.id, begin = codePoints, end = codePoints + nameLength - 1)
+                    builder.append(segment.name)
+                    codePoints += nameLength
+                    val next = segments.getOrNull(index + 1)
+                    if (next is KickChatSegment.Text && next.text.isNotEmpty() && !next.text.first().isWhitespace()) {
+                        builder.append(' ')
+                        codePoints++
+                    }
+                }
+            }
+        }
+        return builder.toString() to emotes.ifEmpty { null }
     }
 
     fun stopLiveChat() {

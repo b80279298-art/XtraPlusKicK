@@ -31,6 +31,9 @@ object KickConfig {
     /** Unofficial website search (channels and categories), 3 characters or more. */
     const val WEB_SEARCH_URL = "https://kick.com/api/search"
 
+    /** Public image CDN of the emotes: {EMOTE_CDN_URL}/{emote id}/fullsize. */
+    const val EMOTE_CDN_URL = "https://files.kick.com/emotes"
+
     /** Pusher endpoint used by the kick.com web player for live chat (unofficial). */
     const val PUSHER_WS_BASE_URL = "wss://ws-us2.pusher.com/app"
 
