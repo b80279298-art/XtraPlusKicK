@@ -28,6 +28,9 @@ object KickConfig {
     /** Unofficial legacy API (categories list). */
     const val LEGACY_API_BASE_URL = "https://kick.com/api/v1"
 
+    /** Unofficial website search (channels and categories), 3 characters or more. */
+    const val WEB_SEARCH_URL = "https://kick.com/api/search"
+
     /** Pusher endpoint used by the kick.com web player for live chat (unofficial). */
     const val PUSHER_WS_BASE_URL = "wss://ws-us2.pusher.com/app"
 

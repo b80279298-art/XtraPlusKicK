@@ -136,10 +136,14 @@ itself serves two unauthenticated endpoints (unofficial, may change):
   accepted; `language` (ISO code) and `category_id` filter the list.
 - `GET https://kick.com/api/v1/subcategories?page=&limit=`: the category list
   (Laravel paginator with `last_page`), the same one the kick.com directory uses.
+- `GET https://kick.com/api/search?searched_word=`: the website search, which
+  returns `channels` (full channel objects, `isLive` flag) and `categories`
+  (subcategory objects). Queries shorter than 3 characters return nothing.
 
-The app uses them for the top streams list, the games list and the streams of a
-game (`KickWebStreamsDataSource`, `KickSubcategoriesDataSource`). Search and
-account features still need OAuth.
+The app uses them for the top streams list, the games list, the streams of a
+game and the search tabs (channels, streams, categories; the videos tab is
+hidden because Kick has no VOD search). Search and account features still need
+OAuth.
 
 ## Próximos passos (quando houver client ID / backend)
 
@@ -161,6 +165,6 @@ Os pontos de extensão já estão no código; nada precisa ser reestruturado:
 | Chat read | Pusher transport wired into the channel and player chat tabs |
 | Playback resolution | Implemented (official first, web fallback); player falls back to Kick when Twitch has no token |
 | UI models mapping | Implemented |
-| Screens rewiring | In progress: channel screen, player, followed channels, top streams, games and category streams |
+| Screens rewiring | In progress: channel screen, player, followed channels, top streams, games, category streams, search |
 | TV / mobile validation | Pending (no device in this environment) |
 | APK verification | Via GitHub Actions |

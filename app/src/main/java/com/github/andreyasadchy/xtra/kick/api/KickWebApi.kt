@@ -4,6 +4,7 @@ import com.github.andreyasadchy.xtra.kick.KickConfig
 import com.github.andreyasadchy.xtra.kick.model.KickBrowsePage
 import com.github.andreyasadchy.xtra.kick.model.KickBrowseResponse
 import com.github.andreyasadchy.xtra.kick.model.KickSubcategoriesResponse
+import com.github.andreyasadchy.xtra.kick.model.KickSubcategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -56,6 +57,15 @@ data class KickWebChannel(
     @SerialName("chatroom") val chatroom: KickWebChatroom? = null,
     @SerialName("livestream") val livestream: KickWebLivestream? = null,
     @SerialName("user") val user: KickWebUser? = null,
+    /** Search results carry only this flag, without the full livestream object. */
+    @SerialName("isLive") val isLiveFlag: Boolean? = null,
+)
+
+/** Search response of the kick.com website. */
+@Serializable
+data class KickSearchResponse(
+    val channels: List<KickWebChannel> = emptyList(),
+    val categories: List<KickSubcategory> = emptyList(),
 )
 
 /**
@@ -115,6 +125,20 @@ class KickWebApi(
             .build()
         val body = requestBody(url) ?: return KickSubcategoriesResponse(currentPage = page)
         return json.decodeFromString(KickSubcategoriesResponse.serializer(), body)
+    }
+
+    /**
+     * Channels and categories matching [query] on the kick.com website search.
+     * The website requires 3 characters or more; shorter queries are empty.
+     */
+    suspend fun search(query: String): KickSearchResponse {
+        val trimmed = query.trim()
+        if (trimmed.length < 3) return KickSearchResponse()
+        val url = KickConfig.WEB_SEARCH_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("searched_word", trimmed)
+            .build()
+        val body = requestBody(url) ?: return KickSearchResponse()
+        return json.decodeFromString(KickSearchResponse.serializer(), body)
     }
 
     private suspend fun requestBody(url: HttpUrl): String? = withContext(Dispatchers.IO) {

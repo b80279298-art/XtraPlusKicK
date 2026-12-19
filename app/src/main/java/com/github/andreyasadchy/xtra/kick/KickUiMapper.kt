@@ -88,20 +88,21 @@ object KickUiMapper {
 
     /** Live stream of a web channel payload, or null when the channel is offline. */
     fun toStream(channel: KickWebChannel): Stream? {
-        val live = channel.livestream ?: return null
-        val category = live.categories.firstOrNull()
+        val live = channel.livestream
+        if (live == null && channel.isLiveFlag != true) return null
+        val category = live?.categories?.firstOrNull()
         return Stream(
-            id = live.id?.toString(),
+            id = live?.id?.toString(),
             channelId = channel.user?.id?.toString() ?: channel.id?.toString(),
             channelLogin = channel.slug,
             channelName = channel.user?.username ?: channel.slug,
             channelImageURL = channel.user?.profilePic,
             gameId = category?.id?.toString(),
             gameName = category?.name,
-            title = live.sessionTitle,
-            thumbnailURL = live.thumbnail?.url,
-            viewerCount = live.viewerCount,
-            language = live.language,
+            title = live?.sessionTitle,
+            thumbnailURL = live?.thumbnail?.url,
+            viewerCount = live?.viewerCount,
+            language = live?.language,
             source = SOURCE_KICK,
         )
     }
@@ -114,7 +115,7 @@ object KickUiMapper {
         profileImageURL = channel.user?.profilePic,
         bannerImageURL = channel.bannerImage?.url,
         followerCount = channel.followersCount?.toIntOrNull(),
-        isLive = channel.livestream?.isLive == true,
+        isLive = channel.livestream?.isLive == true || channel.isLiveFlag == true,
         liveGame = channel.livestream?.categories?.firstOrNull()?.name,
         liveViewers = channel.livestream?.viewerCount,
         broadcastTitle = channel.livestream?.sessionTitle,

@@ -91,7 +91,8 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
                 val split = it.split(':')
                 val key = split[0]
                 val enabled = split[2] != "0"
-                if (enabled) {
+                // Kick has no video (VOD) search, so the videos tab is never shown.
+                if (enabled && key != "0") {
                     key
                 } else {
                     null
