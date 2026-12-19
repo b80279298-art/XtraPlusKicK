@@ -39,8 +39,8 @@ class KickRepository(
         )
     }
 
-    fun connectChat(chatroomId: Long, listener: KickChatListener): KickChatTransport =
-        chatTransportFactory().also { it.connect(chatroomId, listener) }
+    suspend fun connectChat(chatroomId: Long, listener: KickChatListener): KickChatTransport =
+        chatTransportFactory().also { it.connect(chatroomId, listener = listener) }
 
     /**
      * Channel card data (avatar, live status, viewers) of a slug from the public
