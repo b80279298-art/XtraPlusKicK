@@ -36,7 +36,8 @@ class KickPlaybackRepository(
     private val webApi: KickWebApi,
 ) {
     suspend fun resolve(slug: String, allowWebFallback: Boolean = true): KickPlayback {
-        val channel = api.getChannels(slugs = listOf(slug)).firstOrNull()
+        // Without a Kick token the official call fails (401); read-only mode falls back to the web API.
+        val channel = runCatching { api.getChannels(slugs = listOf(slug)).firstOrNull() }.getOrNull()
         val officialUrl = channel?.stream?.url
         if (channel?.stream?.isLive == true && !officialUrl.isNullOrBlank()) {
             return KickPlayback(officialUrl, KickPlaybackSource.OFFICIAL_API, channel = channel)
