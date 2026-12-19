@@ -596,27 +596,38 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     null
                 }
             }
-            if (tabs.size <= 1) {
-                tabLayout.visibility = View.GONE
-            } else {
-                if (tabs.size >= 5) {
-                    tabLayout.tabGravity = TabLayout.GRAVITY_CENTER
-                    tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
-                }
-            }
-            val adapter = ChannelPagerAdapter(this@ChannelPagerFragment, args, tabs)
-            viewPager.adapter = adapter
             if (!requireContext().prefs().getBoolean(C.UI_THEME_APPBAR_LIFT, true)) {
                 appBar.setLiftable(false)
                 appBar.background = null
                 collapsingToolbar.setContentScrimColor(MaterialColors.getColor(collapsingToolbar, com.google.android.material.R.attr.colorSurface))
             }
-            viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-                private val layoutParams = collapsingToolbar.layoutParams as AppBarLayout.LayoutParams
-                private val originalScrollFlags = layoutParams.scrollFlags
+            fun kickTabs(all: List<String>): List<String> {
+                return all.filter { it == "3" || it == "4" }.ifEmpty { listOf("4") }
+            }
+            var pagerCallback: ViewPager2.OnPageChangeCallback? = null
+            var tabsMediator: TabLayoutMediator? = null
+            fun setupPager(pageTabs: List<String>, kick: Boolean) {
+                pagerCallback?.let { viewPager.unregisterOnPageChangeCallback(it) }
+                tabsMediator?.detach()
+                tabsMediator = null
+                tabLayout.removeAllTabs()
+                if (pageTabs.size <= 1) {
+                    tabLayout.visibility = View.GONE
+                } else {
+                    tabLayout.visibility = View.VISIBLE
+                    if (pageTabs.size >= 5) {
+                        tabLayout.tabGravity = TabLayout.GRAVITY_CENTER
+                        tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
+                    }
+                }
+                val adapter = ChannelPagerAdapter(this@ChannelPagerFragment, args, pageTabs, kick)
+                viewPager.adapter = adapter
+                pagerCallback = object : ViewPager2.OnPageChangeCallback() {
+                    private val layoutParams = collapsingToolbar.layoutParams as AppBarLayout.LayoutParams
+                    private val originalScrollFlags = layoutParams.scrollFlags
 
-                override fun onPageSelected(position: Int) {
-                    layoutParams.scrollFlags = if (tabs.getOrNull(position) != "3") {
+                    override fun onPageSelected(position: Int) {
+                        layoutParams.scrollFlags = if (pageTabs.getOrNull(position) != "3") {
                         originalScrollFlags
                     } else {
                         appBar.setExpanded(false, isResumed)
@@ -666,20 +677,19 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                         if (vp.isInLayout) vp.post(syncPage) else syncPage()
                     }
                 }
-            })
+            }.also { viewPager.registerOnPageChangeCallback(it) }
             if (firstLaunch) {
                 // TV: a shortcut of the card actions opens a given tab (the videos)
                 val defaultItem = pendingTab.also { pendingTab = null } ?: tabList.find { it.split(':')[1] != "0" }?.split(':')[0] ?: "1"
                 viewPager.setCurrentItem(
-                    tabs.indexOf(defaultItem).takeIf { it != -1 } ?: tabs.indexOf("1").takeIf { it != -1 } ?: 0,
+                    pageTabs.indexOf(defaultItem).takeIf { it != -1 } ?: pageTabs.indexOf("1").takeIf { it != -1 } ?: 0,
                     false
                 )
                 firstLaunch = false
             }
             viewPager.offscreenPageLimit = adapter.itemCount
-            viewPager.reduceDragSensitivity()
-            TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-                tab.text = when (tabs.getOrNull(position)) {
+            tabsMediator = TabLayoutMediator(tabLayout, viewPager) { tab, position ->
+                tab.text = when (pageTabs.getOrNull(position)) {
                     "0" -> getString(R.string.suggestions)
                     "1" -> getString(R.string.videos)
                     "2" -> getString(R.string.clips)
@@ -688,7 +698,20 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost, In
                     "5" -> getString(R.string.tv_schedule)
                     else -> getString(R.string.videos)
                 }
-            }.attach()
+            }.also { it.attach() }
+            }
+            viewPager.reduceDragSensitivity()
+            var appliedKick: Boolean? = null
+            viewLifecycleOwner.lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    viewModel.isKick.collect { kick ->
+                        if (appliedKick != kick) {
+                            appliedKick = kick
+                            setupPager(if (kick) kickTabs(tabs) else tabs, kick)
+                        }
+                    }
+                }
+            }
             ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
                 val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 collapsingToolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {

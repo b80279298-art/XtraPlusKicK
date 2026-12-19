@@ -8,6 +8,12 @@ import android.util.Log
 import androidx.room.Room
 import androidx.room.migration.Migration
 import com.github.andreyasadchy.xtra.db.AppDatabase
+import com.github.andreyasadchy.xtra.kick.KickRepository
+import com.github.andreyasadchy.xtra.kick.api.KickApi
+import com.github.andreyasadchy.xtra.kick.api.KickWebApi
+import com.github.andreyasadchy.xtra.kick.chat.KickChatClient
+import com.github.andreyasadchy.xtra.kick.chat.KickPusherChatTransport
+import com.github.andreyasadchy.xtra.kick.player.KickPlaybackRepository
 import com.github.andreyasadchy.xtra.repository.AuthRepository
 import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.ChannelSortRepository
@@ -449,6 +455,26 @@ class XtraModule(application: Application) {
 
     val helixRepository by lazy {
         HelixRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json)
+    }
+
+    val kickApi by lazy {
+        KickApi(okHttpClient.value, json)
+    }
+
+    val kickWebApi by lazy {
+        KickWebApi(okHttpClient.value, json)
+    }
+
+    val kickPlaybackRepository by lazy {
+        KickPlaybackRepository(kickApi, kickWebApi)
+    }
+
+    val kickRepository by lazy {
+        KickRepository(kickWebApi, kickPlaybackRepository) { KickPusherChatTransport(okHttpClient.value, json) }
+    }
+
+    val kickChatClient by lazy {
+        KickChatClient({ KickPusherChatTransport(okHttpClient.value, json) }, kickApi, kickPlaybackRepository)
     }
 
     val localChannelFollowsRepository by lazy {

@@ -20,6 +20,8 @@ class Stream(
     var viewerCount: Int? = null,
     val tags: List<String>? = null,
     val language: String? = null,
+    /** Where the stream comes from ("kick"), null for Twitch. */
+    var source: String? = null,
 ) : Parcelable {
 
     val channelImage: String?

@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.kick.KickRepository
+import com.github.andreyasadchy.xtra.kick.KickUiMapper
 import com.github.andreyasadchy.xtra.model.NotificationUser
 import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow
@@ -45,6 +47,7 @@ class ChannelPagerViewModel(
     private val notificationsRepository: NotificationsRepository,
     private val graphQLRepository: GraphQLRepository,
     private val helixRepository: HelixRepository,
+    private val kickRepository: KickRepository,
     private val httpEngine: Lazy<HttpEngine?>,
     private val cronetEngine: Lazy<CronetEngine?>,
     private val cronetExecutor: Lazy<ExecutorService>,
@@ -67,6 +70,10 @@ class ChannelPagerViewModel(
     val stream: StateFlow<Stream?> = _stream
     private val _user = MutableStateFlow<User?>(null)
     val user: StateFlow<User?> = _user
+    private val _isKick = MutableStateFlow(false)
+
+    /** True when the channel was resolved through Kick (the Twitch data was empty). */
+    val isKick: StateFlow<Boolean> = _isKick
 
     fun loadStream(networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>, enableIntegrity: Boolean) {
         if (_stream.value == null) {
@@ -115,6 +122,7 @@ class ChannelPagerViewModel(
                             broadcastTitle = it.broadcastSettings?.title?.trim()?.takeIf { t -> t.isNotEmpty() },
                         )
                     }
+                    if (_user.value == null) loadFromKick()
                 } catch (e: Exception) {
                     if (!helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
                         try {
@@ -158,8 +166,26 @@ class ChannelPagerViewModel(
 
                         }
                     }
+                    if (_user.value == null) loadFromKick()
                 }
             }
+        }
+    }
+
+    /**
+     * Twitch returned nothing (no token or unknown channel): try the public
+     * Kick web API with the same login. Kick has no channel search, so only an
+     * exact slug can be resolved.
+     */
+    private suspend fun loadFromKick() {
+        val slug = args.channelLogin?.takeIf { it.isNotBlank() } ?: return
+        try {
+            val channel = kickRepository.loadChannel(slug) ?: return
+            _isKick.value = true
+            _user.value = channel.user
+            KickUiMapper.toStream(channel.channel)?.let { _stream.value = it }
+        } catch (e: Exception) {
+
         }
     }
 
@@ -479,7 +505,7 @@ class ChannelPagerViewModel(
                 val savedStateHandle = createSavedStateHandle()
                 val application = (this[APPLICATION_KEY] as XtraApp)
                 val xtraModule = application.xtraModule
-                ChannelPagerViewModel(xtraModule.localChannelFollowsRepository, xtraModule.offlineVideosRepository, xtraModule.bookmarksRepository, xtraModule.notificationsRepository, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.httpEngine, xtraModule.cronetEngine, xtraModule.cronetExecutor, xtraModule.okHttpClient, savedStateHandle)
+                ChannelPagerViewModel(xtraModule.localChannelFollowsRepository, xtraModule.offlineVideosRepository, xtraModule.bookmarksRepository, xtraModule.notificationsRepository, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.kickRepository, xtraModule.httpEngine, xtraModule.cronetEngine, xtraModule.cronetExecutor, xtraModule.okHttpClient, savedStateHandle)
             }
         }
     }

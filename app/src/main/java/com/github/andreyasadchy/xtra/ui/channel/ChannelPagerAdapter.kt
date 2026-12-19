@@ -14,6 +14,7 @@ class ChannelPagerAdapter(
     private val fragment: Fragment,
     private val args: ChannelPagerFragmentArgs,
     private val tabs: List<String>,
+    private val isKick: Boolean = false,
 ) : FragmentStateAdapter(fragment) {
 
     override fun createFragment(position: Int): Fragment {
@@ -25,7 +26,8 @@ class ChannelPagerAdapter(
                 channelId = args.channelId,
                 channelLogin = args.channelLogin,
                 channelName = args.channelName,
-                streamId = args.streamId
+                streamId = args.streamId,
+                isKick = isKick
             )
             "4" -> ChannelAboutFragment().apply { arguments = fragment.arguments }
             "5" -> ChannelScheduleFragment().apply { arguments = fragment.arguments }

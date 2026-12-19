@@ -17,6 +17,9 @@ import com.github.andreyasadchy.xtra.model.ui.User
  */
 object KickUiMapper {
 
+    /** Value of [Stream.source] for streams coming from Kick. */
+    const val SOURCE_KICK = "kick"
+
     fun toStream(item: KickLivestream): Stream = Stream(
         id = item.id,
         channelId = item.broadcasterUser?.id?.toString(),
@@ -32,6 +35,7 @@ object KickUiMapper {
         viewerCount = item.viewerCount,
         tags = item.tags,
         language = item.languageCode,
+        source = SOURCE_KICK,
     )
 
     fun toGame(category: KickCategory): Game = Game(
@@ -70,6 +74,7 @@ object KickUiMapper {
             thumbnailURL = live.thumbnail?.url,
             viewerCount = live.viewerCount,
             language = live.language,
+            source = SOURCE_KICK,
         )
     }
 

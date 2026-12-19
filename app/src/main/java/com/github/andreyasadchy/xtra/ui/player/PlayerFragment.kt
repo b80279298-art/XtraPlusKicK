@@ -82,6 +82,7 @@ import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.cast.CastManager
 import com.github.andreyasadchy.xtra.databinding.FragmentPlayerBinding
+import com.github.andreyasadchy.xtra.kick.KickUiMapper
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.model.ui.Stream
@@ -2489,6 +2490,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             playbackService?.channelLogin,
             playbackService?.channelName,
             playbackService?.streamId,
+            isKick = (activity as? MainActivity)?.currentPlayingStream()?.source == KickUiMapper.SOURCE_KICK,
         )
         BasePlaybackService.VIDEO -> ChatFragment.newInstance(
             playbackService?.channelId,

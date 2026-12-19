@@ -14,6 +14,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.kick.chat.KickChatClient
+import com.github.andreyasadchy.xtra.kick.chat.KickChatListener
+import com.github.andreyasadchy.xtra.kick.model.KickChatMessage
 import com.github.andreyasadchy.xtra.model.chat.Badge
 import com.github.andreyasadchy.xtra.model.chat.ChannelPointReward
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
@@ -79,6 +82,7 @@ class ChatViewModel(
     private val graphQLRepository: GraphQLRepository,
     private val helixRepository: HelixRepository,
     private val playerRepository: PlayerRepository,
+    private val kickChatClient: KickChatClient,
     private val json: Json,
 ) : ViewModel() {
 
@@ -104,6 +108,8 @@ class ChatViewModel(
     private var usedPredictionId: String? = null
     private var predictionTimeoutJob: Job? = null
     private var started = false
+    private var kickChatActive = false
+    private var kickChatJob: Job? = null
     var autoReconnect = true
 
     private var chatReplayManager: ChatReplayManager? = null
@@ -384,8 +390,8 @@ class ChatViewModel(
         loadInitialPinnedAndCoStreamers(null, roomId, login)
     }
 
-    fun startLive(networkLibrary: String?, useGQLRecentMessages: Boolean, recentMessagesUrl: String?, channelId: String?, channelLogin: String?, channelName: String?, streamId: String?) {
-        if (chatReadIRCSocket == null && chatReadWebSocket == null && eventSub == null && channelLogin != null) {
+    fun startLive(networkLibrary: String?, useGQLRecentMessages: Boolean, recentMessagesUrl: String?, channelId: String?, channelLogin: String?, channelName: String?, streamId: String?, isKick: Boolean = false) {
+        if (chatReadIRCSocket == null && chatReadWebSocket == null && eventSub == null && !kickChatActive && channelLogin != null) {
             messageLimit = applicationContext.prefs().getInt(C.CHAT_LIMIT, 600)
             this.streamId = streamId
             val initialChannelId = channelId?.takeIf { it.isNotBlank() }
@@ -393,8 +399,11 @@ class ChatViewModel(
             this.activeChannelLogin = channelLogin
             pinnedMessage.value = null
             coStreamers.value = emptyList()
-            startLiveChat(initialChannelId, channelLogin)
+            startLiveChat(initialChannelId, channelLogin, isKick)
             addChatter(channelName)
+            if (isKick) {
+                return
+            }
             if (applicationContext.resources.getBoolean(R.bool.isTv)) {
                 viewModelScope.launch {
                     kotlinx.coroutines.delay(350L)
@@ -1815,7 +1824,7 @@ class ChatViewModel(
         }
     }
 
-    fun startLiveChat(channelId: String?, channelLogin: String) {
+    fun startLiveChat(channelId: String?, channelLogin: String, isKick: Boolean = false) {
         stopLiveChat()
         started = true
         ownUserId = applicationContext.tokenPrefs().getString(C.USER_ID, null)
@@ -1835,7 +1844,9 @@ class ChatViewModel(
         val nameDisplay = applicationContext.prefs().getString(C.UI_NAME_DISPLAY, "0")
         val useApiChatMessages = applicationContext.prefs().getBoolean(C.DEBUG_API_CHAT_MESSAGES, true)
         val showWebSocketDebugInfo = applicationContext.prefs().getBoolean(C.DEBUG_WEBSOCKET_INFO, false)
-        if (applicationContext.prefs().getBoolean(C.DEBUG_EVENT_SUB_CHAT, false) && !helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+        if (isKick) {
+            startKickChat(channelLogin)
+        } else if (applicationContext.prefs().getBoolean(C.DEBUG_EVENT_SUB_CHAT, false) && !helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
             eventSub = EventSubWebSocket(EventSubListener(helixHeaders, channelLogin, showUserNotice, showClearChat, usePubSub, networkLibrary, isLoggedIn, accountId, channelId))
             chatReadJob = eventSub?.connect(viewModelScope)
         } else {
@@ -1873,7 +1884,7 @@ class ChatViewModel(
                 }
             }
         }
-        if (usePubSub && !channelId.isNullOrBlank()) {
+        if (!isKick && usePubSub && !channelId.isNullOrBlank()) {
             val collectPoints = applicationContext.prefs().getBoolean(C.CHAT_POINTS_COLLECT, true)
             val collectDrops = applicationContext.prefs().getBoolean(C.CHAT_DROPS_COLLECT, true)
             val gqlWebClientId = applicationContext.prefs().getString(C.GQL_CLIENT_ID_WEB, "kimne78kx3ncx6brgo4mv6wki5h1ko")
@@ -1939,7 +1950,7 @@ class ChatViewModel(
         val showSTVBadges = applicationContext.prefs().getBoolean(C.CHAT_SHOW_STV_BADGES, true)
         val showPersonalEmotes = applicationContext.prefs().getBoolean(C.CHAT_SHOW_PERSONAL_EMOTES, true)
         val stvLiveUpdates = applicationContext.prefs().getBoolean(C.CHAT_STV_LIVE_UPDATES, true)
-        if ((showNamePaints || showSTVBadges || showPersonalEmotes || stvLiveUpdates) && !channelId.isNullOrBlank()) {
+        if (!isKick && (showNamePaints || showSTVBadges || showPersonalEmotes || stvLiveUpdates) && !channelId.isNullOrBlank()) {
             val useWebp = applicationContext.prefs().getBoolean(C.CHAT_USE_WEBP, true)
             stvEventApi = STVEventApiWebSocket(
                 channelId = channelId,
@@ -1958,12 +1969,71 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * Kick chat: reads the channel chatroom over the Pusher transport. Sending
+     * stays disabled until Kick OAuth is wired to the UI.
+     */
+    private fun startKickChat(channelLogin: String) {
+        kickChatActive = true
+        kickChatJob = viewModelScope.launch {
+            try {
+                kickChatClient.connect(channelLogin, object : KickChatListener {
+                    override fun onConnected() {
+                    }
+
+                    override fun onMessage(message: KickChatMessage) {
+                        val chatMessage = kickChatMessage(message)
+                        viewModelScope.launch {
+                            onMessage(chatMessage)
+                            addChatter(chatMessage.userName)
+                        }
+                    }
+
+                    override fun onDisconnected(cause: Throwable?) {
+                    }
+                })
+            } catch (e: Exception) {
+                kickChatActive = false
+            }
+        }
+    }
+
+    private fun kickChatMessage(message: KickChatMessage): ChatMessage {
+        val sender = message.sender
+        val username = sender?.username?.takeIf { it.isNotBlank() }
+        val reply = message.repliesTo
+        return ChatMessage(
+            type = if (reply != null) ChatMessage.REPLY_MESSAGE else ChatMessage.USER_MESSAGE,
+            id = message.stableId,
+            userId = sender?.userId?.toString(),
+            userLogin = username,
+            userName = username,
+            message = message.content,
+            color = sender?.identity?.color ?: sender?.identity?.usernameColor,
+            msgId = message.stableId,
+            reply = reply?.let {
+                Reply(
+                    threadParentId = it.messageId,
+                    userLogin = it.sender?.username,
+                    userName = it.sender?.username,
+                    message = it.content,
+                )
+            },
+        )
+    }
+
     fun stopLiveChat() {
         if (hybridReplayActive) {
             hybridReplayActive = false
             hybridReplayVideoId = null
             chatReplayManager?.stop()
             chatReplayManager = null
+        }
+        if (kickChatActive) {
+            kickChatActive = false
+            kickChatClient.disconnect()
+            kickChatJob?.cancel()
+            kickChatJob = null
         }
         synchronized(liveBackupBuffer) { liveBackupBuffer.clear() }
         clearDelayedMessages()
@@ -2016,7 +2086,7 @@ class ChatViewModel(
     }
 
     fun isActive(): Boolean? {
-        return chatReadJob?.isActive
+        return chatReadJob?.isActive ?: if (kickChatActive) true else null
     }
 
     fun disconnect() {
@@ -4477,7 +4547,7 @@ class ChatViewModel(
             initializer {
                 val application = (this[APPLICATION_KEY] as XtraApp)
                 val xtraModule = application.xtraModule
-                ChatViewModel(application.applicationContext, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.playerRepository, xtraModule.json)
+                ChatViewModel(application.applicationContext, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.playerRepository, xtraModule.kickChatClient, xtraModule.json)
             }
         }
     }

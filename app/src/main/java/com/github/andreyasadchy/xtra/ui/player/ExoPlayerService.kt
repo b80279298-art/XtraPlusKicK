@@ -7316,24 +7316,45 @@ class ExoPlayerService : BasePlaybackService() {
                 enableIntegrity = enableIntegrity,
             )
 
+            // No Twitch playback token: Twitch does not know this login, so it is
+            // probably a Kick channel (Kick has no token of its own, the HLS URL is public).
+            suspend fun withKickFallback(url: String): String {
+                val hasTwitchToken = runCatching { url.toUri().getQueryParameter("token") }.getOrNull()?.isNotBlank() == true
+                if (!hasTwitchToken) {
+                    kickPlaybackUrl(xtraModule, channelLogin)?.let { return it }
+                }
+                return url
+            }
+
             if (swapPlusActive && resolvedPlayerType == "embed") {
                 val url = try {
                     fetchWith("embed")
                 } catch (e: Exception) {
                     if (e.message == C.FAILED_INTEGRITY_CHECK) throw e
                     android.util.Log.i("TvShadowAdblock", "Primary playerType=embed failed on $channelLogin (${e.message}) -> falling back to site")
-                    return fetchWith("site")
+                    return withKickFallback(fetchWith("site"))
                 }
                 val tokenParam = runCatching { url.toUri().getQueryParameter("token") }.getOrNull()
                 if (tokenParam?.contains("\"forbidden\":true") == true) {
                     android.util.Log.i("TvShadowAdblock", "Primary playerType=embed returned forbidden token on $channelLogin -> falling back to site")
-                    return fetchWith("site")
+                    return withKickFallback(fetchWith("site"))
                 }
-                return url
+                return withKickFallback(url)
             }
 
-            return fetchWith(resolvedPlayerType)
+            return withKickFallback(fetchWith(resolvedPlayerType))
         }
+
+        /**
+         * HLS URL of a Kick channel, or null when the login is not a Kick channel.
+         * Used when Twitch issues no playback token, i.e. the channel does not exist there.
+         */
+        internal suspend fun kickPlaybackUrl(
+            xtraModule: com.github.andreyasadchy.xtra.XtraModule,
+            channelLogin: String,
+        ): String? = runCatching {
+            xtraModule.kickPlaybackRepository.resolve(channelLogin).hlsUrl
+        }.getOrNull()
 
         /** Player types whose playlists usually come without ads (same idea as the VAFT userscript). */
         private var bandwidthMeter: DefaultBandwidthMeter? = null

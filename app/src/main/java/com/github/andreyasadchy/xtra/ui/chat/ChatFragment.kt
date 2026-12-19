@@ -205,13 +205,14 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 val channelId = args.getString(KEY_CHANNEL_ID)
                 val channelLogin = args.getString(KEY_CHANNEL_LOGIN)
                 val isLive = args.getBoolean(KEY_IS_LIVE)
+                val isKick = args.getBoolean(KEY_IS_KICK)
                 val accountLogin = requireContext().tokenPrefs().getString(C.USERNAME, null)
                 val isLoggedIn = !accountLogin.isNullOrBlank() &&
                         (!TwitchApiHelper.getGQLAccountHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank() ||
                                 !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank())
                 val chatUrl = args.getString(KEY_CHAT_URL)
                 if (isLive || (args.getString(KEY_VIDEO_ID) != null && args.getInt(KEY_START_TIME) != -1) || chatUrl != null) {
-                    val enableMessaging = isLive && isLoggedIn
+                    val enableMessaging = isLive && isLoggedIn && !isKick
                     val sizeModifier = (requireContext().prefs().getInt(C.CHAT_SIZE_MODIFIER, 100).toFloat() / 100f)
                     adapter = ChatAdapter(
                         messages = viewModel.chatMessages,
@@ -1040,7 +1041,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     channelId,
                     channelLogin,
                     args.getString(KEY_CHANNEL_NAME),
-                    args.getString(KEY_STREAM_ID)
+                    args.getString(KEY_STREAM_ID),
+                    args.getBoolean(KEY_IS_KICK)
                 )
             } else {
                 val videoId = args.getString(KEY_VIDEO_ID)
@@ -1353,9 +1355,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         if (!isAdded) return
         val channelId = requireArguments().getString(KEY_CHANNEL_ID)
         val channelLogin = requireArguments().getString(KEY_CHANNEL_LOGIN)
+        val isKick = requireArguments().getBoolean(KEY_IS_KICK)
         if (channelLogin != null) {
-            viewModel.startLiveChat(channelId, channelLogin)
-            if (requireContext().prefs().getBoolean(C.CHAT_RECENT, true)) {
+            viewModel.startLiveChat(channelId, channelLogin, isKick)
+            if (!isKick && requireContext().prefs().getBoolean(C.CHAT_RECENT, true)) {
                 viewModel.loadRecentMessages(
                     requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
                     requireContext().prefs().getBoolean(C.CHAT_USE_GQL_RECENT_MESSAGES, true),
@@ -2221,6 +2224,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     companion object {
         private const val KEY_IS_LIVE = "isLive"
+        private const val KEY_IS_KICK = "isKick"
         private const val KEY_CHANNEL_ID = "channel_id"
         private const val KEY_CHANNEL_LOGIN = "channel_login"
         private const val KEY_CHANNEL_NAME = "channel_name"
@@ -2230,10 +2234,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         private const val KEY_CHAT_URL = "chatUrl"
         private const val KEY_START_TIME = "startTime"
 
-        fun newInstance(channelId: String?, channelLogin: String?, channelName: String?, streamId: String?): ChatFragment {
+        fun newInstance(channelId: String?, channelLogin: String?, channelName: String?, streamId: String?, isKick: Boolean = false): ChatFragment {
             return ChatFragment().apply {
                 arguments = Bundle().apply {
                     putBoolean(KEY_IS_LIVE, true)
+                    putBoolean(KEY_IS_KICK, isKick)
                     putString(KEY_CHANNEL_ID, channelId)
                     putString(KEY_CHANNEL_LOGIN, channelLogin)
                     putString(KEY_CHANNEL_NAME, channelName)
