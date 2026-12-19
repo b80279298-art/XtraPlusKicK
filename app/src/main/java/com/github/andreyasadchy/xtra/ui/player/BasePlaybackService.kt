@@ -60,6 +60,8 @@ abstract class BasePlaybackService : LifecycleService() {
     var useStreamProxy = false
     var currentStreamProxy = 0
     var skipAccessToken = false
+    /** Origin of the playing item ("kick"), null for Twitch. */
+    var source: String? = null
 
     var chatUrl: String? = null
     var started = false
@@ -89,6 +91,7 @@ abstract class BasePlaybackService : LifecycleService() {
         xtraModule.playerRepository.deletePlaybackStates()
         if (savedState != null) {
             type = savedState.type
+            source = savedState.source
             streamId = savedState.streamId
             videoId = savedState.videoId
             clipId = savedState.clipId

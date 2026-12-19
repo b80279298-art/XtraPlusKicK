@@ -2125,7 +2125,8 @@ class ExoPlayerService : BasePlaybackService() {
                         url
                     } else {
                         // asked as soon as OK was pressed (same request, no proxy): not asked a second time unless falling back to H.264 / site
-                        (if (!restart && !fallbackH264ForStream && !swapPlusForceH264ForStream && !swapPlusEmbedFallbackToSite && !useStreamProxy) TvStreamPrefetch.take(channelLogin) else null)
+                        // (never for Kick: the prefetch only knows the Twitch resolution)
+                        (if (!restart && !fallbackH264ForStream && !swapPlusForceH264ForStream && !swapPlusEmbedFallbackToSite && !useStreamProxy && source != com.github.andreyasadchy.xtra.kick.KickUiMapper.SOURCE_KICK) TvStreamPrefetch.take(channelLogin) else null)
                             ?: getStreamPlaylistUrl(
                                 channelLogin,
                                 supportedCodecsOverride = codecOverride,
@@ -2426,6 +2427,11 @@ class ExoPlayerService : BasePlaybackService() {
         playerTypeOverride: String? = null,
         allowSwapPlus: Boolean = true,
     ): String? {
+        // Kick stream: its HLS URL is public, never resolve it as a Twitch channel
+        // (a same-named Twitch channel could exist and would play instead).
+        if (source == com.github.andreyasadchy.xtra.kick.KickUiMapper.SOURCE_KICK) {
+            return kickPlaybackUrl(xtraModule, channelLogin)
+        }
         return try {
             loadStreamPlaylistUrl(
                 this,
@@ -5494,13 +5500,18 @@ class ExoPlayerService : BasePlaybackService() {
             }
             if ((attempt >= 1 || checkOfflineImmediately) && isNetworkValidated()) {
                 val stillLive = runCatching {
-                    val user = xtraModule.graphQLRepository.loadQueryUsersStream(
-                        networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                        headers = TwitchApiHelper.getGQLHeaders(this@ExoPlayerService),
-                        ids = null,
-                        logins = listOf(login),
-                    ).data?.users?.firstOrNull()
-                    if (user != null) user.stream != null else true
+                    if (source == com.github.andreyasadchy.xtra.kick.KickUiMapper.SOURCE_KICK) {
+                        // Kick channel: its own livestream, not a same-named Twitch user
+                        xtraModule.kickWebApi.getChannel(login)?.livestream != null
+                    } else {
+                        val user = xtraModule.graphQLRepository.loadQueryUsersStream(
+                            networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                            headers = TwitchApiHelper.getGQLHeaders(this@ExoPlayerService),
+                            ids = null,
+                            logins = listOf(login),
+                        ).data?.users?.firstOrNull()
+                        if (user != null) user.stream != null else true
+                    }
                 }.getOrDefault(true)
                 if (!stillLive) {
                     if (generation == streamGeneration && channelLogin == login && !streamEnded) {

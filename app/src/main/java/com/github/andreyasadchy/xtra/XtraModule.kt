@@ -422,6 +422,9 @@ class XtraModule(application: Application) {
                 Migration(40, 41) { db ->
                     db.execSQL("UPDATE videos SET lastSegmentUrl = NULL")
                 },
+                Migration(41, 42) { db ->
+                    db.execSQL("ALTER TABLE playback_states ADD COLUMN source TEXT DEFAULT null")
+                },
             )
         }.build()
     }

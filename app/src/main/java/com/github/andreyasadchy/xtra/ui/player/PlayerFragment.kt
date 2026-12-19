@@ -2490,7 +2490,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             playbackService?.channelLogin,
             playbackService?.channelName,
             playbackService?.streamId,
-            isKick = (activity as? MainActivity)?.currentPlayingStream()?.source == KickUiMapper.SOURCE_KICK,
+            isKick = playbackService?.source == KickUiMapper.SOURCE_KICK ||
+                (activity as? MainActivity)?.currentPlayingStream()?.source == KickUiMapper.SOURCE_KICK,
         )
         BasePlaybackService.VIDEO -> ChatFragment.newInstance(
             playbackService?.channelId,

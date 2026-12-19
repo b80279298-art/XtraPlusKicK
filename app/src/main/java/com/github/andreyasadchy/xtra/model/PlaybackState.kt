@@ -6,6 +6,8 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "playback_states")
 class PlaybackState(
     val type: String? = null,
+    /** Where the stream comes from ("kick"), null for Twitch. */
+    val source: String? = null,
     val streamId: String? = null,
     val videoId: String? = null,
     val clipId: String? = null,

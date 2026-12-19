@@ -87,8 +87,11 @@ the repository or the APK.
   exposes no quality list. No DRM or access control is bypassed.
 - In the player, `ExoPlayerService.loadStreamPlaylistUrl` tries Kick when
   Twitch issues no playback token for the login (the channel does not exist
-  there). `Stream.source = "kick"` marks the streams mapped from Kick and
-  disables Twitch chat in the player for them.
+  there), and `PlaybackState.source` ("kick", DB version 42) makes the player
+  resolve a Kick stream directly: Kick's HLS URL is public and a same-named
+  Twitch channel is never played instead. The stream-ended check of the
+  recovery also asks Kick for Kick streams. `Stream.source = "kick"` marks the
+  streams mapped from Kick and drives the chat of the player for them.
 
 ## Limitations (official Kick API)
 

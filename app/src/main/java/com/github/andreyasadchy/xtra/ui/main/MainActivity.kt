@@ -3920,6 +3920,7 @@ class MainActivity : AppCompatActivity() {
         com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.pendingDvrResume = null
         val state = PlaybackState(
             type = BasePlaybackService.STREAM,
+            source = stream.source,
             streamId = stream.id,
             channelId = stream.channelId,
             channelLogin = stream.channelLogin,
