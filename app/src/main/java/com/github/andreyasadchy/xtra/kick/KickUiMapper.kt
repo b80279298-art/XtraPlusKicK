@@ -114,7 +114,7 @@ object KickUiMapper {
         name = channel.user?.username ?: channel.slug,
         profileImageURL = channel.user?.profilePic,
         bannerImageURL = channel.bannerImage?.url,
-        followerCount = channel.followersCount?.toIntOrNull(),
+        followerCount = channel.followerCount,
         isLive = channel.livestream?.isLive == true || channel.isLiveFlag == true,
         liveGame = channel.livestream?.categories?.firstOrNull()?.name,
         liveViewers = channel.livestream?.viewerCount,

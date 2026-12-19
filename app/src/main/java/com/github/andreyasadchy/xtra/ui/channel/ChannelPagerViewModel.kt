@@ -72,12 +72,15 @@ class ChannelPagerViewModel(
     val user: StateFlow<User?> = _user
     private val _isKick = MutableStateFlow(false)
 
-    /** True when the channel was resolved through Kick (the Twitch data was empty). */
+    /** True when the channel was resolved through Kick. */
     val isKick: StateFlow<Boolean> = _isKick
 
     fun loadStream(networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>, enableIntegrity: Boolean) {
         if (_stream.value == null) {
             viewModelScope.launch {
+                if (loadFromKick()) {
+                    return@launch
+                }
                 try {
                     val response = graphQLRepository.loadQueryUserChannelPage(networkLibrary, gqlHeaders, args.channelId, if (args.channelId.isNullOrBlank()) args.channelLogin else null)
                     if (enableIntegrity) {
@@ -122,7 +125,6 @@ class ChannelPagerViewModel(
                             broadcastTitle = it.broadcastSettings?.title?.trim()?.takeIf { t -> t.isNotEmpty() },
                         )
                     }
-                    if (_user.value == null) loadFromKick()
                 } catch (e: Exception) {
                     if (!helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
                         try {
@@ -166,26 +168,26 @@ class ChannelPagerViewModel(
 
                         }
                     }
-                    if (_user.value == null) loadFromKick()
                 }
             }
         }
     }
 
     /**
-     * Twitch returned nothing (no token or unknown channel): try the public
-     * Kick web API with the same login. Kick has no channel search, so only an
-     * exact slug can be resolved.
+     * Kick is tried first: a slug can exist on both services, and this fork is
+     * a Kick app, so kick.com wins over a same-named Twitch channel. Kick has
+     * no channel search, so only an exact slug can be resolved.
      */
-    private suspend fun loadFromKick() {
-        val slug = args.channelLogin?.takeIf { it.isNotBlank() } ?: return
-        try {
-            val channel = kickRepository.loadChannel(slug) ?: return
+    private suspend fun loadFromKick(): Boolean {
+        val slug = args.channelLogin?.takeIf { it.isNotBlank() } ?: return false
+        return try {
+            val channel = kickRepository.loadChannel(slug) ?: return false
             _isKick.value = true
             _user.value = channel.user
             KickUiMapper.toStream(channel.channel)?.let { _stream.value = it }
+            true
         } catch (e: Exception) {
-
+            false
         }
     }
 

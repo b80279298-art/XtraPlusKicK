@@ -59,10 +59,9 @@ class KickModelsTest {
             "user":{"id":676,"username":"xQc","profile_pic":"https://files.kick.com/images/user/676/pic.webp"}}
         """.trimIndent()
         val channel = json.decodeFromString<com.github.andreyasadchy.xtra.kick.api.KickWebChannel>(body)
-        assertEquals(2033401, channel.followersCount?.toInt())
+        assertEquals(2033401, channel.followerCount)
         assertEquals(668L, channel.chatroom?.id)
         assertEquals(676L, channel.user?.id)
-        assertTrue(channel.verified == true)
         assertNull(channel.livestream)
     }
 

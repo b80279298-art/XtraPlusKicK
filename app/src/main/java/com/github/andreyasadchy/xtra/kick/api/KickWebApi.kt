@@ -7,13 +7,23 @@ import com.github.andreyasadchy.xtra.kick.model.KickSubcategoriesResponse
 import com.github.andreyasadchy.xtra.kick.model.KickSubcategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonNames
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 @Serializable
 data class KickWebImage(val url: String? = null)
@@ -22,10 +32,12 @@ data class KickWebImage(val url: String? = null)
 data class KickWebChatroom(val id: Long? = null)
 
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 data class KickWebUser(
     val id: Long? = null,
     val username: String? = null,
-    @SerialName("profile_pic") val profilePic: String? = null,
+    // The channel endpoint sends profile_pic, the search results profilePic.
+    @JsonNames("profilePic") @SerialName("profile_pic") val profilePic: String? = null,
 )
 
 @Serializable
@@ -49,9 +61,8 @@ data class KickWebLivestream(
 data class KickWebChannel(
     val id: Long? = null,
     val slug: String? = null,
-    val verified: Boolean? = null,
-    /** The web API sends this as a JSON string, not a number. */
-    @SerialName("followers_count") val followersCount: String? = null,
+    /** The channel endpoint sends this as a JSON string, the search results as a number. */
+    @SerialName("followers_count") val followersCount: JsonElement? = null,
     @SerialName("playback_url") val playbackUrl: String? = null,
     @SerialName("banner_image") val bannerImage: KickWebImage? = null,
     @SerialName("chatroom") val chatroom: KickWebChatroom? = null,
@@ -59,7 +70,10 @@ data class KickWebChannel(
     @SerialName("user") val user: KickWebUser? = null,
     /** Search results carry only this flag, without the full livestream object. */
     @SerialName("isLive") val isLiveFlag: Boolean? = null,
-)
+) {
+    val followerCount: Int?
+        get() = (followersCount as? JsonPrimitive)?.content?.toIntOrNull()
+}
 
 /** Search response of the kick.com website. */
 @Serializable
@@ -67,6 +81,28 @@ data class KickSearchResponse(
     val channels: List<KickWebChannel> = emptyList(),
     val categories: List<KickSubcategory> = emptyList(),
 )
+
+/** Realtime chat connection of the web API (Centrifugo provider). */
+@Serializable
+data class KickRealtimeConnectionResponse(val data: KickRealtimeConnectionData = KickRealtimeConnectionData())
+
+@Serializable
+data class KickRealtimeConnectionData(val connections: List<KickRealtimeConnection> = emptyList())
+
+@Serializable
+data class KickRealtimeConnection(
+    val provider: String? = null,
+    val credentials: KickRealtimeCredentials? = null,
+)
+
+@Serializable
+data class KickRealtimeCredentials(val url: String? = null)
+
+@Serializable
+data class KickRealtimeTokenResponse(val data: KickRealtimeToken = KickRealtimeToken())
+
+@Serializable
+data class KickRealtimeToken(val token: String? = null)
 
 /**
  * Client for the public web API used by kick.com itself (https://kick.com/api/v2).
@@ -141,12 +177,57 @@ class KickWebApi(
         return json.decodeFromString(KickSearchResponse.serializer(), body)
     }
 
-    private suspend fun requestBody(url: HttpUrl): String? = withContext(Dispatchers.IO) {
+    /**
+     * Websocket URL of the realtime chat of a channel (Centrifugo), for an
+     * anonymous client [clientId]. Null when the server lists no Centrifugo.
+     */
+    suspend fun getChatConnectionUrl(channelId: String?, clientId: String): String? {
+        val id = channelId?.takeIf { it.isNotBlank() } ?: return null
+        val url = KickConfig.BROWSE_API_BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("realtime/channels/$id/chat/connection")
+            .build()
+        val body = buildJsonObject {
+            put("client", buildJsonObject {
+                put("id", clientId)
+                put("type", "web")
+            })
+            put("capabilities", buildJsonObject {
+                put("accepted_providers", buildJsonArray {
+                    add(buildJsonObject { put("provider", "centrifugo") })
+                })
+            })
+        }.toString()
+        val raw = requestBody(url, body) ?: return null
+        return runCatching {
+            json.decodeFromString(KickRealtimeConnectionResponse.serializer(), raw)
+                .data.connections.firstOrNull { it.provider.equals("centrifugo", ignoreCase = true) }
+                ?.credentials?.url
+        }.getOrNull()
+    }
+
+    /** Anonymous realtime connection token, bound to the [clientId] of the connection request. */
+    suspend fun getRealtimeConnectionToken(clientId: String): String? {
+        val url = KickConfig.BROWSE_API_BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("realtime/auth/connection")
+            .build()
+        val body = buildJsonObject { put("client_id", clientId) }.toString()
+        val raw = requestBody(url, body) ?: return null
+        return runCatching {
+            json.decodeFromString(KickRealtimeTokenResponse.serializer(), raw).data.token
+        }.getOrNull()
+    }
+
+    private suspend fun requestBody(url: HttpUrl, body: String? = null): String? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
             // The web API expects a browser-like agent; keep it generic, no personal data.
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) XtraPlusKick")
+            .apply {
+                if (body != null) {
+                    post(body.toRequestBody("application/json".toMediaType()))
+                }
+            }
             .build()
         try {
             okHttpClient.newCall(request).execute().use { response ->

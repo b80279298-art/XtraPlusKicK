@@ -12,8 +12,8 @@ import com.github.andreyasadchy.xtra.kick.KickRepository
 import com.github.andreyasadchy.xtra.kick.api.KickApi
 import com.github.andreyasadchy.xtra.kick.api.KickWebApi
 import com.github.andreyasadchy.xtra.kick.auth.KickTokenStore
+import com.github.andreyasadchy.xtra.kick.chat.KickCentrifugoChatTransport
 import com.github.andreyasadchy.xtra.kick.chat.KickChatClient
-import com.github.andreyasadchy.xtra.kick.chat.KickPusherChatTransport
 import com.github.andreyasadchy.xtra.kick.player.KickPlaybackRepository
 import com.github.andreyasadchy.xtra.repository.AuthRepository
 import com.github.andreyasadchy.xtra.repository.BookmarksRepository
@@ -480,11 +480,11 @@ class XtraModule(application: Application) {
     }
 
     val kickRepository by lazy {
-        KickRepository(kickWebApi, kickPlaybackRepository) { KickPusherChatTransport(okHttpClient.value, json) }
+        KickRepository(kickWebApi, kickPlaybackRepository) { KickCentrifugoChatTransport(okHttpClient.value, kickWebApi, json) }
     }
 
     val kickChatClient by lazy {
-        KickChatClient({ KickPusherChatTransport(okHttpClient.value, json) }, kickApi, kickPlaybackRepository)
+        KickChatClient({ KickCentrifugoChatTransport(okHttpClient.value, kickWebApi, json) }, kickApi, kickPlaybackRepository, kickWebApi)
     }
 
     val localChannelFollowsRepository by lazy {

@@ -39,7 +39,19 @@ class ChannelPagerAdapter(
 
     // each page is kept by its tab, not by its place: when a tab is hidden in the settings, the next tab does not get the
     // page of the hidden one back (the videos shown in the channels tab)
-    override fun getItemId(position: Int): Long = tabs.getOrNull(position)?.toLongOrNull() ?: position.toLong()
+    override fun getItemId(position: Int): Long {
+        val tab = tabs.getOrNull(position) ?: return position.toLong()
+        // The Kick chat is another page than the Twitch chat: never reuse its fragment.
+        return if (isKick && tab == "3") KICK_CHAT_ITEM_ID else tab.toLongOrNull() ?: position.toLong()
+    }
 
-    override fun containsItem(itemId: Long): Boolean = if (tabs.isEmpty()) itemId == 0L else tabs.any { it.toLongOrNull() == itemId }
+    override fun containsItem(itemId: Long): Boolean = if (tabs.isEmpty()) {
+        itemId == 0L
+    } else {
+        tabs.any { tab -> tab.toLongOrNull() == itemId || (isKick && tab == "3" && itemId == KICK_CHAT_ITEM_ID) }
+    }
+
+    private companion object {
+        const val KICK_CHAT_ITEM_ID = 1003L
+    }
 }

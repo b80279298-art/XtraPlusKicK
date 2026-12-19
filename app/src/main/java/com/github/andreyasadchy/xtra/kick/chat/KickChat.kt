@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.kick.chat
 import com.github.andreyasadchy.xtra.kick.KickConfig
 import com.github.andreyasadchy.xtra.kick.api.KickApi
 import com.github.andreyasadchy.xtra.kick.api.KickApiException
+import com.github.andreyasadchy.xtra.kick.api.KickWebApi
 import com.github.andreyasadchy.xtra.kick.model.KickChatMessage
 import com.github.andreyasadchy.xtra.kick.model.KickSentMessage
 import com.github.andreyasadchy.xtra.kick.player.KickPlaybackRepository
@@ -35,12 +36,13 @@ interface KickChatListener {
  * Source of live chat messages for one chatroom.
  *
  * The official way to receive chat from Kick is the `chat.message.sent` webhook,
- * which needs a public backend. [KickPusherChatTransport] implements the channel
- * used by the kick.com web player instead, so the app can read chat without a
- * server; it is unofficial and replaceable by a webhook-fed transport later.
+ * which needs a public backend. [KickCentrifugoChatTransport] implements the
+ * realtime channel used by kick.com (Centrifugo), and [KickPusherChatTransport]
+ * keeps the legacy Pusher channel; both are unofficial and replaceable by a
+ * webhook-fed transport later.
  */
 interface KickChatTransport {
-    fun connect(chatroomId: Long, listener: KickChatListener)
+    suspend fun connect(chatroomId: Long, channelId: Long? = null, listener: KickChatListener)
     fun disconnect()
 }
 
@@ -62,7 +64,7 @@ class KickPusherChatTransport(
     @Volatile private var manuallyClosed = false
     private var scheduler: ScheduledExecutorService? = null
 
-    override fun connect(chatroomId: Long, listener: KickChatListener) {
+    override suspend fun connect(chatroomId: Long, channelId: Long?, listener: KickChatListener) {
         disconnect()
         this.chatroomId = chatroomId
         this.listener = listener
@@ -153,14 +155,17 @@ class KickChatClient(
     private val transportFactory: () -> KickChatTransport,
     private val api: KickApi,
     private val playbackRepository: KickPlaybackRepository,
+    private val webApi: KickWebApi,
 ) {
     private var transport: KickChatTransport? = null
 
     suspend fun connect(channelSlug: String, listener: KickChatListener) {
-        val chatroomId = playbackRepository.chatroomId(channelSlug)
+        val channel = webApi.getChannel(channelSlug)
+            ?: throw KickChatException("Kick channel not found for $channelSlug")
+        val chatroomId = channel.chatroom?.id
             ?: throw KickChatException("Kick chatroom not found for $channelSlug")
         disconnect()
-        transportFactory().also { transport = it }.connect(chatroomId, listener)
+        transportFactory().also { transport = it }.connect(chatroomId, channel.id, listener)
     }
 
     fun disconnect() {

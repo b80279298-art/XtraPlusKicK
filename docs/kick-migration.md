@@ -58,9 +58,12 @@ the repository or the APK.
   `Kick-Event-Message-Id.Kick-Event-Message-Timestamp.rawBody`, public key from
   `GET /public/v1/public-key`, never hardcoded). The app exposes
   `KickApi.parseChatWebhook` for that payload.
-- Without a backend, `KickPusherChatTransport` reads chat from the Pusher
-  websocket used by the kick.com web player. This is **unofficial** and may
-  change; it is isolated behind `KickChatTransport`.
+- Without a backend, `KickCentrifugoChatTransport` reads chat from Centrifugo,
+  the realtime websocket used by kick.com: the web API mints the connection URL
+  and an anonymous token (`/api/v1/realtime/auth/connection`), and the client
+  subscribes to `chatrooms.{id}.v2`. The older `KickPusherChatTransport` stays
+  as legacy (the Pusher app key no longer resolves). This is **unofficial** and
+  may change; it is isolated behind `KickChatTransport`.
 - In the app, the chat tab of a channel resolved through Kick (`ChatFragment`
   argument `isKick`) reads through `KickChatClient`. The Twitch-only parts
   (emotes, badges, PubSub, 7TV, recent messages, sending) are skipped: sending
@@ -162,7 +165,7 @@ Os pontos de extensão já estão no código; nada precisa ser reestruturado:
 | Kick API client | Implemented (wired to the channel screen) |
 | OAuth PKCE + secure storage | Implemented (backend required for token exchange) |
 | Chat send | Implemented in the layer (UI waits for Kick OAuth) |
-| Chat read | Pusher transport wired into the channel and player chat tabs |
+| Chat read | Centrifugo (web realtime) wired into the channel, player and multistream chat tabs |
 | Playback resolution | Implemented (official first, web fallback); player falls back to Kick when Twitch has no token |
 | UI models mapping | Implemented |
 | Screens rewiring | In progress: channel screen, player, followed channels, top streams, games, category streams, search |
