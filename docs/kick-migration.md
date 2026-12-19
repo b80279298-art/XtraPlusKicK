@@ -65,6 +65,16 @@ the repository or the APK.
   argument `isKick`) reads through `KickChatClient`. The Twitch-only parts
   (emotes, badges, PubSub, 7TV, recent messages, sending) are skipped: sending
   waits for Kick OAuth in the UI.
+- Multistream companion chat uses the same flag from `Stream.source`, so Kick
+  streams read their chat on the Kick transport too.
+
+## Following list and links (no login)
+
+- Without Twitch credentials the followed channels are the local follows;
+  `FollowedChannelsDataSource` fills their avatar and live status from the
+  public web API (4 requests at a time). The TV home keeps its previous rows.
+- `kick.com/{slug}` links open the channel screen (manifest host filter in
+  `MainActivity`), which resolves the channel through Kick as above.
 
 ## Playback
 

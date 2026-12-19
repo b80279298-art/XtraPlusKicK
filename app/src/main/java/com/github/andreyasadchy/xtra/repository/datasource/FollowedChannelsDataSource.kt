@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.repository.datasource
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.github.andreyasadchy.xtra.kick.KickRepository
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
@@ -9,6 +10,11 @@ import com.github.andreyasadchy.xtra.repository.HelixRepository
 import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
 import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.util.C
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class FollowedChannelsDataSource(
     private val sort: String,
@@ -21,6 +27,8 @@ class FollowedChannelsDataSource(
     private val graphQLRepository: GraphQLRepository,
     private val helixHeaders: Map<String, String>,
     private val helixRepository: HelixRepository,
+    /** Mobile list: fills local follows from Kick when there are no Twitch credentials. */
+    private val kickRepository: KickRepository? = null,
     private val enableIntegrity: Boolean,
     private val networkLibrary: String?,
     /** TV: the channels live first (the favorites first, then by viewers), then the favorites, then the others. */
@@ -190,6 +198,11 @@ class FollowedChannelsDataSource(
                     }
                 }
             }
+            if (kickRepository != null && gqlHeaders[C.HEADER_TOKEN].isNullOrBlank() && helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+                val enriched = enrichWithKick(list)
+                list.clear()
+                list.addAll(enriched)
+            }
             var finalNextKey = result?.nextKey
             if (sort == "most_watched") {
                 var pages = 0
@@ -265,6 +278,42 @@ class FollowedChannelsDataSource(
             order = order,
             favorites = favorites,
         )
+    }
+
+    /**
+     * Without Twitch credentials the followed channels are local follows: fills
+     * their avatar and live status from the public Kick web API (4 requests at
+     * a time). Unknown logins are left untouched.
+     */
+    private suspend fun enrichWithKick(users: List<User>): List<User> = coroutineScope {
+        val kickRepo = kickRepository ?: return@coroutineScope users
+        val semaphore = Semaphore(4)
+        users.map { user ->
+            async {
+                if (user.profileImageURL != null || user.login.isNullOrBlank()) {
+                    user
+                } else {
+                    semaphore.withPermit {
+                        runCatching { kickRepo.loadChannelUser(user.login) }.getOrNull()
+                    }?.let { kick ->
+                        User(
+                            id = user.id,
+                            login = user.login,
+                            name = user.name,
+                            profileImageURL = kick.profileImageURL,
+                            lastBroadcast = user.lastBroadcast,
+                            isLive = kick.isLive,
+                            followedAt = user.followedAt,
+                            accountFollow = user.accountFollow,
+                            localFollow = user.localFollow,
+                            liveGame = kick.liveGame,
+                            liveViewers = kick.liveViewers,
+                            broadcastTitle = kick.broadcastTitle,
+                        )
+                    } ?: user
+                }
+            }
+        }.awaitAll()
     }
 
     companion object {

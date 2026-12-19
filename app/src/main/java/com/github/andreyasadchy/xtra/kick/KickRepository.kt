@@ -41,4 +41,11 @@ class KickRepository(
 
     fun connectChat(chatroomId: Long, listener: KickChatListener): KickChatTransport =
         chatTransportFactory().also { it.connect(chatroomId, listener) }
+
+    /**
+     * Channel card data (avatar, live status, viewers) of a slug from the public
+     * web API, or null when Kick does not know the channel.
+     */
+    suspend fun loadChannelUser(slug: String): User? =
+        webApi.getChannel(slug)?.let(KickUiMapper::toUser)
 }

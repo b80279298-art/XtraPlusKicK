@@ -3058,6 +3058,18 @@ class MainActivity : AppCompatActivity() {
                 val url = intent.data?.toString()
                 if (url != null) {
                     when {
+                        intent.data?.host?.let { it == "kick.com" || it.endsWith(".kick.com") } == true -> {
+                            val slug = intent.data?.pathSegments?.firstOrNull()?.takeIf { it.isNotBlank() }
+                            if (!slug.isNullOrBlank()) {
+                                viewModel.loadUser(
+                                    slug,
+                                    prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                                    TwitchApiHelper.getGQLHeaders(this),
+                                    TwitchApiHelper.getHelixHeaders(this),
+                                    prefs.getBoolean(C.ENABLE_INTEGRITY, false),
+                                )
+                            }
+                        }
                         url.contains("twitch.tv/videos/") -> {
                             val id = url.substringAfter("twitch.tv/videos/").takeIf { it.isNotBlank() }?.let { it.substringBefore("?", it.substringBefore("/")) }
                             val offset = url.substringAfter("?t=", "").takeIf { it.isNotBlank() }?.let { TwitchApiHelper.getDuration(it).toLong() * 1000 }

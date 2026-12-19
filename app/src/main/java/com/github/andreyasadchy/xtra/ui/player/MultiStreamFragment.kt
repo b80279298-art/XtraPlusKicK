@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.kick.KickUiMapper
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.chat.ChatFragment
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
@@ -1500,7 +1501,7 @@ class MultiStreamFragment : Fragment() {
             qrCompanionChatContainer = this
         }
         val resolvedId = tile.effectiveChannelId ?: stream.channelId
-        val frag = ChatFragment.newInstance(resolvedId, stream.channelLogin, stream.channelName, stream.id)
+        val frag = ChatFragment.newInstance(resolvedId, stream.channelLogin, stream.channelName, stream.id, isKick = stream.source == KickUiMapper.SOURCE_KICK)
         qrCompanionChatLogin = stream.channelLogin
         runCatching {
             childFragmentManager.beginTransaction()
@@ -2608,7 +2609,7 @@ class MultiStreamFragment : Fragment() {
         root.addView(container)
         val resolvedId = tiles.find { it.stream.channelLogin == stream.channelLogin }?.effectiveChannelId ?: stream.channelId
         childFragmentManager.beginTransaction()
-            .replace(container.id, ChatFragment.newInstance(resolvedId, stream.channelLogin, stream.channelName, stream.id))
+            .replace(container.id, ChatFragment.newInstance(resolvedId, stream.channelLogin, stream.channelName, stream.id, isKick = stream.source == KickUiMapper.SOURCE_KICK))
             .commitNowAllowingStateLoss()
         return container
     }
