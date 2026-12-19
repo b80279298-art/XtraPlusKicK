@@ -54,6 +54,25 @@ object KickUiMapper {
         broadcastTitle = channel.streamTitle,
     )
 
+    /** Live stream of a web channel payload, or null when the channel is offline. */
+    fun toStream(channel: KickWebChannel): Stream? {
+        val live = channel.livestream ?: return null
+        val category = live.categories.firstOrNull()
+        return Stream(
+            id = live.id?.toString(),
+            channelId = channel.user?.id?.toString() ?: channel.id?.toString(),
+            channelLogin = channel.slug,
+            channelName = channel.user?.username ?: channel.slug,
+            channelImageURL = channel.user?.profilePic,
+            gameId = category?.id?.toString(),
+            gameName = category?.name,
+            title = live.sessionTitle,
+            thumbnailURL = live.thumbnail?.url,
+            viewerCount = live.viewerCount,
+            language = live.language,
+        )
+    }
+
     /** Maps the verified public web channel payload (unofficial API). */
     fun toUser(channel: KickWebChannel): User = User(
         id = channel.user?.id?.toString() ?: channel.id?.toString(),
