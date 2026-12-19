@@ -1,11 +1,14 @@
 package com.github.andreyasadchy.xtra.kick.api
 
 import com.github.andreyasadchy.xtra.kick.KickConfig
+import com.github.andreyasadchy.xtra.kick.model.KickBrowsePage
+import com.github.andreyasadchy.xtra.kick.model.KickBrowseResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -67,8 +70,39 @@ class KickWebApi(
     private val json: Json,
     private val baseUrl: String = KickConfig.WEB_API_BASE_URL,
 ) {
-    suspend fun getChannel(slug: String): KickWebChannel? = withContext(Dispatchers.IO) {
+    suspend fun getChannel(slug: String): KickWebChannel? {
         val url = baseUrl.toHttpUrl().newBuilder().addPathSegments("channels/$slug").build()
+        val body = requestBody(url) ?: return null
+        return json.decodeFromString(KickWebChannel.serializer(), body)
+    }
+
+    /**
+     * Live streams of the web directory, most viewed first. The API requires
+     * both [limit] and [sort]; [after] is the `pagination.next_cursor` of the
+     * previous page, [categoryId] and [languages] filter the list.
+     */
+    suspend fun getLivestreams(
+        categoryId: String? = null,
+        languages: List<String> = emptyList(),
+        after: String? = null,
+        limit: Int = KickConfig.DEFAULT_PAGE_SIZE,
+        sort: String = "viewer_count_desc",
+    ): KickBrowsePage {
+        val url = KickConfig.BROWSE_API_BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("livestreams")
+            .addQueryParameter("limit", limit.coerceIn(1, 100).toString())
+            .addQueryParameter("sort", sort)
+            .apply {
+                categoryId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("category_id", it) }
+                languages.forEach { addQueryParameter("language", it) }
+                after?.takeIf { it.isNotBlank() }?.let { addQueryParameter("after", it) }
+            }
+            .build()
+        val body = requestBody(url) ?: return KickBrowsePage()
+        return json.decodeFromString(KickBrowseResponse.serializer(), body).data
+    }
+
+    private suspend fun requestBody(url: HttpUrl): String? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
@@ -79,7 +113,7 @@ class KickWebApi(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.code == 404 -> null
-                    response.isSuccessful -> json.decodeFromString(KickWebChannel.serializer(), response.body.string())
+                    response.isSuccessful -> response.body.string()
                     else -> throw KickApiException("Kick web API error (${response.code})", response.code)
                 }
             }

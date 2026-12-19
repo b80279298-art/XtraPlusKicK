@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.kick
 
 import com.github.andreyasadchy.xtra.kick.api.KickWebChannel
+import com.github.andreyasadchy.xtra.kick.model.KickBrowseLivestream
 import com.github.andreyasadchy.xtra.kick.model.KickCategory
 import com.github.andreyasadchy.xtra.kick.model.KickChannel
 import com.github.andreyasadchy.xtra.kick.model.KickLivestream
@@ -35,6 +36,23 @@ object KickUiMapper {
         viewerCount = item.viewerCount,
         tags = item.tags,
         language = item.languageCode,
+        source = SOURCE_KICK,
+    )
+
+    /** A livestream of the web directory (unofficial browse API). */
+    fun toStream(item: KickBrowseLivestream): Stream = Stream(
+        id = item.id,
+        channelId = item.channel?.id?.toString(),
+        channelLogin = item.channel?.slug,
+        channelName = item.channel?.username ?: item.channel?.slug,
+        channelImageURL = item.channel?.profilePic,
+        gameId = item.category?.id?.toString(),
+        gameName = item.category?.name,
+        title = item.title,
+        thumbnailURL = item.thumbnail?.src,
+        viewerCount = item.viewerCount?.takeIf { item.showViewCount },
+        tags = item.tags,
+        language = item.language,
         source = SOURCE_KICK,
     )
 

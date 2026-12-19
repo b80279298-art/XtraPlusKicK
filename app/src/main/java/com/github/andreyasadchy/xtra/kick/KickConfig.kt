@@ -19,6 +19,12 @@ object KickConfig {
     /** Unofficial web API used by kick.com itself (playback URL and chatroom id). */
     const val WEB_API_BASE_URL = "https://kick.com/api/v2"
 
+    /**
+     * Unofficial browse API used by the kick.com directory (livestreams with a
+     * cursor, category and language filters). No token needed, but no guarantee.
+     */
+    const val BROWSE_API_BASE_URL = "https://web.kick.com/api/v1"
+
     /** Pusher endpoint used by the kick.com web player for live chat (unofficial). */
     const val PUSHER_WS_BASE_URL = "wss://ws-us2.pusher.com/app"
 
