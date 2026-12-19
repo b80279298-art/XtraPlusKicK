@@ -25,6 +25,9 @@ object KickConfig {
      */
     const val BROWSE_API_BASE_URL = "https://web.kick.com/api/v1"
 
+    /** Unofficial legacy API (categories list). */
+    const val LEGACY_API_BASE_URL = "https://kick.com/api/v1"
+
     /** Pusher endpoint used by the kick.com web player for live chat (unofficial). */
     const val PUSHER_WS_BASE_URL = "wss://ws-us2.pusher.com/app"
 

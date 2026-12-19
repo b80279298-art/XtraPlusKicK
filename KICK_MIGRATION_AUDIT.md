@@ -210,8 +210,8 @@ Cada etapa é um commit pequeno na branch; nenhum push para o upstream.
 |---|---|
 | Navegação | Deep links `kick.com` e `twitch.tv`; telas religadas onde há API pública |
 | Canais | Tela de canal religada: cabeçalho (canal, usuário, stream ao vivo), abas sem suporte ocultas e chat lido via Pusher quando o canal é Kick |
-| Categorias | Pendente (API mapeada) |
-| Busca | Parcial possível (somente categoria/slug) |
+| Categorias | Lista e streams por categoria pela API web pública (não oficial) |
+| Busca | Pendente (possível por slug/deep link) |
 | Autenticação | Fora de escopo por decisão do usuário (sem login); a API oficial da Kick exige token |
 | Player | HLS da Kick usado quando a Twitch não emite token; chat do player desligado para streams Kick |
 | Chat | Leitura via Pusher ligada na tela de canal, no player e no multistream; envio oficial depende de auth Kick na UI |

@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.kick.api
 import com.github.andreyasadchy.xtra.kick.KickConfig
 import com.github.andreyasadchy.xtra.kick.model.KickBrowsePage
 import com.github.andreyasadchy.xtra.kick.model.KickBrowseResponse
+import com.github.andreyasadchy.xtra.kick.model.KickSubcategoriesResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -100,6 +101,20 @@ class KickWebApi(
             .build()
         val body = requestBody(url) ?: return KickBrowsePage()
         return json.decodeFromString(KickBrowseResponse.serializer(), body).data
+    }
+
+    /**
+     * Categories of the directory (legacy paginated endpoint, most viewed
+     * first), as used by the kick.com category list.
+     */
+    suspend fun getSubcategories(page: Int = 1, limit: Int = KickConfig.DEFAULT_PAGE_SIZE): KickSubcategoriesResponse {
+        val url = KickConfig.LEGACY_API_BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("subcategories")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("limit", limit.coerceIn(1, 100).toString())
+            .build()
+        val body = requestBody(url) ?: return KickSubcategoriesResponse(currentPage = page)
+        return json.decodeFromString(KickSubcategoriesResponse.serializer(), body)
     }
 
     private suspend fun requestBody(url: HttpUrl): String? = withContext(Dispatchers.IO) {

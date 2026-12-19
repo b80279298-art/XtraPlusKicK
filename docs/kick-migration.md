@@ -125,6 +125,22 @@ Unit tests of the Kick layer: `KickPkceTest`, `KickModelsTest`
 (RFC vector), JSON parsing, chat segmentation and deduplication; they do not
 cover Android UI.
 
+## Public directory (no token)
+
+The official API has no directory without a token, but the kick.com website
+itself serves two unauthenticated endpoints (unofficial, may change):
+
+- `GET https://web.kick.com/api/v1/livestreams?limit=&sort=viewer_count_desc[&language=en][&category_id=8][&after=cursor]`:
+  live streams with cursor pagination (`data.pagination.next_cursor`).
+  `limit` and `sort` are required together and only `viewer_count_desc` is
+  accepted; `language` (ISO code) and `category_id` filter the list.
+- `GET https://kick.com/api/v1/subcategories?page=&limit=`: the category list
+  (Laravel paginator with `last_page`), the same one the kick.com directory uses.
+
+The app uses them for the top streams list, the games list and the streams of a
+game (`KickWebStreamsDataSource`, `KickSubcategoriesDataSource`). Search and
+account features still need OAuth.
+
 ## Próximos passos (quando houver client ID / backend)
 
 Os pontos de extensão já estão no código; nada precisa ser reestruturado:
@@ -145,6 +161,6 @@ Os pontos de extensão já estão no código; nada precisa ser reestruturado:
 | Chat read | Pusher transport wired into the channel and player chat tabs |
 | Playback resolution | Implemented (official first, web fallback); player falls back to Kick when Twitch has no token |
 | UI models mapping | Implemented |
-| Screens rewiring | In progress: channel screen (header, tabs, chat) and player chat/HLS |
+| Screens rewiring | In progress: channel screen, player, followed channels, top streams, games and category streams |
 | TV / mobile validation | Pending (no device in this environment) |
 | APK verification | Via GitHub Actions |

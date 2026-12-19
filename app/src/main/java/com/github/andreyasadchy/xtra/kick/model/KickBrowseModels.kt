@@ -51,3 +51,25 @@ data class KickBrowseChannel(
     val username: String? = null,
     @SerialName("profile_pic") val profilePic: String? = null,
 )
+
+/** Laravel paginator of the legacy subcategories endpoint (the category list). */
+@Serializable
+data class KickSubcategoriesResponse(
+    @SerialName("current_page") val currentPage: Int = 1,
+    val data: List<KickSubcategory> = emptyList(),
+    @SerialName("last_page") val lastPage: Int? = null,
+)
+
+@Serializable
+data class KickSubcategory(
+    val id: Long? = null,
+    val name: String? = null,
+    val slug: String? = null,
+    val tags: List<String> = emptyList(),
+    @SerialName("is_mature") val isMature: Boolean = false,
+    val viewers: Int? = null,
+    val banner: KickSubcategoryBanner? = null,
+)
+
+@Serializable
+data class KickSubcategoryBanner(val url: String? = null)

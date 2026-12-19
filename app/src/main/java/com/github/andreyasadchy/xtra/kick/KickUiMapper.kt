@@ -5,6 +5,7 @@ import com.github.andreyasadchy.xtra.kick.model.KickBrowseLivestream
 import com.github.andreyasadchy.xtra.kick.model.KickCategory
 import com.github.andreyasadchy.xtra.kick.model.KickChannel
 import com.github.andreyasadchy.xtra.kick.model.KickLivestream
+import com.github.andreyasadchy.xtra.kick.model.KickSubcategory
 import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.User
@@ -62,6 +63,15 @@ object KickUiMapper {
         name = category.name,
         boxArtURL = category.thumbnail,
         viewerCount = category.viewerCount,
+    )
+
+    /** A category of the web directory (legacy subcategories endpoint). */
+    fun toGame(item: KickSubcategory): Game = Game(
+        id = item.id?.toString(),
+        slug = item.slug,
+        name = item.name,
+        boxArtURL = item.banner?.url,
+        viewerCount = item.viewers,
     )
 
     fun toUser(channel: KickChannel): User = User(
