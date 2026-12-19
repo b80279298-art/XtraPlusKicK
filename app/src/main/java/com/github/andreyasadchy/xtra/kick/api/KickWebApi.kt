@@ -31,6 +31,26 @@ data class KickWebImage(val url: String? = null)
 @Serializable
 data class KickWebChatroom(val id: Long? = null)
 
+/** Current livestream of a channel (GET /api/v2/channels/{slug}/livestream), {"data": null} when offline. */
+@Serializable
+data class KickWebLiveStreamResponse(val data: KickWebLiveStream? = null)
+
+@Serializable
+data class KickWebLiveStream(
+    val id: Long? = null,
+    @SerialName("session_title") val sessionTitle: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    val viewers: Int? = null,
+    val language: String? = null,
+    val category: KickWebCategory? = null,
+    /** Fresh per session: the channel level playback_url can be a stale token. */
+    @SerialName("playback_url") val playbackUrl: String? = null,
+    val thumbnail: KickWebSrcImage? = null,
+)
+
+@Serializable
+data class KickWebSrcImage(val src: String? = null)
+
 @Serializable
 @OptIn(ExperimentalSerializationApi::class)
 data class KickWebUser(
@@ -121,6 +141,17 @@ class KickWebApi(
         val url = baseUrl.toHttpUrl().newBuilder().addPathSegments("channels/$slug").build()
         val body = requestBody(url) ?: return null
         return json.decodeFromString(KickWebChannel.serializer(), body)
+    }
+
+    /**
+     * Current livestream of a channel, or null when it is offline or unknown.
+     * Its playback_url is the one of the running session (the channel level one
+     * can be a stale token that never plays again).
+     */
+    suspend fun getLivestream(slug: String): KickWebLiveStream? {
+        val url = baseUrl.toHttpUrl().newBuilder().addPathSegments("channels/$slug/livestream").build()
+        val body = requestBody(url) ?: return null
+        return json.decodeFromString(KickWebLiveStreamResponse.serializer(), body).data
     }
 
     /**

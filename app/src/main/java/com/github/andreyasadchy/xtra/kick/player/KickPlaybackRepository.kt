@@ -44,8 +44,16 @@ class KickPlaybackRepository(
         }
         if (allowWebFallback) {
             val web = webApi.getChannel(slug)
+            // The channel level playback_url can be a stale token (403/404 forever):
+            // the livestream endpoint returns the URL of the current session.
+            val liveResult = runCatching { webApi.getLivestream(slug) }
+            val liveUrl = liveResult.getOrNull()?.playbackUrl
+            if (!liveUrl.isNullOrBlank()) {
+                return KickPlayback(liveUrl, KickPlaybackSource.PUBLIC_WEB, channel = channel, webChannel = web)
+            }
             val webUrl = web?.playbackUrl
-            if (!webUrl.isNullOrBlank()) {
+            if (liveResult.isFailure && !webUrl.isNullOrBlank()) {
+                // Could not ask for the current livestream: the channel URL is the last resort.
                 return KickPlayback(webUrl, KickPlaybackSource.PUBLIC_WEB, channel = channel, webChannel = web)
             }
         }

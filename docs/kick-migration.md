@@ -82,7 +82,10 @@ the repository or the APK.
 ## Playback
 
 - Official source: `stream.url` from `GET /public/v1/channels`.
-- Fallback (unofficial, opt-in): `playback_url` from `https://kick.com/api/v2/channels/{slug}`.
+- Fallback (unofficial, opt-in): the `playback_url` of
+  `https://kick.com/api/v2/channels/{slug}/livestream` (the running session).
+  The channel level `playback_url` can be a stale token that never plays, so it
+  is only used when the livestream request itself fails.
 - Existing ExoPlayer + HLS reads the variants from the master playlist; Kick
   exposes no quality list. No DRM or access control is bypassed.
 - In the player, `ExoPlayerService.loadStreamPlaylistUrl` tries Kick when

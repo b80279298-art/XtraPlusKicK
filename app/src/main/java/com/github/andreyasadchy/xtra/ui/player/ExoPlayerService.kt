@@ -5502,7 +5502,7 @@ class ExoPlayerService : BasePlaybackService() {
                 val stillLive = runCatching {
                     if (source == com.github.andreyasadchy.xtra.kick.KickUiMapper.SOURCE_KICK) {
                         // Kick channel: its own livestream, not a same-named Twitch user
-                        xtraModule.kickWebApi.getChannel(login)?.livestream != null
+                        xtraModule.kickWebApi.getLivestream(login) != null
                     } else {
                         val user = xtraModule.graphQLRepository.loadQueryUsersStream(
                             networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),

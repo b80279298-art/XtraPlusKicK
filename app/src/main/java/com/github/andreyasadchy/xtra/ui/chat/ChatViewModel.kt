@@ -1994,6 +1994,15 @@ class ChatViewModel(
                 })
             } catch (e: Exception) {
                 kickChatActive = false
+                val reason = e.message ?: e.javaClass.simpleName
+                viewModelScope.launch {
+                    onMessage(
+                        ChatMessage(
+                            type = ChatMessage.NOTICE_MESSAGE,
+                            systemMsg = ContextCompat.getString(applicationContext, R.string.kick_chat_error).format(reason),
+                        )
+                    )
+                }
             }
         }
     }

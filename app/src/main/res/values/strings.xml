@@ -102,6 +102,7 @@
     <string name="source_vod_start">Start: %s</string>
     <string name="source_vod_end">End: %s</string>
     <string name="stream_ended">The stream has ended.</string>
+    <string name="kick_chat_error">Kick chat: %s</string>
     <string name="download_pending">Pending</string>
     <string name="downloading_progress">Downloading: %d%%</string>
     <string name="pause">Pause</string>

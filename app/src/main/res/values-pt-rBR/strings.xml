@@ -82,6 +82,7 @@
     <string name="source_vod_start">Início: %s</string>
     <string name="source_vod_end">Fim: %s</string>
     <string name="stream_ended">O transmissão acabou</string>
+    <string name="kick_chat_error">Chat da Kick: %s</string>
     <string name="download_pending">Em andamento</string>
     <string name="downloading_progress">Baixando: %d%%</string>
     <string name="pause">Pausar</string>
