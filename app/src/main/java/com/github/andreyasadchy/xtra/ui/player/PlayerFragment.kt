@@ -2783,6 +2783,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                 showChat()
                             }
                         }
+                        // long press opens the chat layout panel (size, width, position, height, opacity)
+                        toggleChat.setOnLongClickListener {
+                            showChatLayoutPanel()
+                            true
+                        }
                     }
                 }
                 updatePortraitFullscreenControlsPadding()
