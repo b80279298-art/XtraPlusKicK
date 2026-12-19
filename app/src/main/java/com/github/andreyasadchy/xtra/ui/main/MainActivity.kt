@@ -1174,6 +1174,7 @@ class MainActivity : AppCompatActivity() {
                 createdAt = live.createdAt ?: cached.createdAt,
                 viewerCount = live.viewerCount ?: cached.viewerCount,
                 tags = cached.tags,
+                source = live.source ?: cached.source,
             )
         } else {
             live ?: cached

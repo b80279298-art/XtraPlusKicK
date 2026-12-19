@@ -7326,6 +7326,16 @@ class ExoPlayerService : BasePlaybackService() {
                 return url
             }
 
+            // The token lookup can throw for a login Twitch does not know: try Kick then too.
+            suspend fun fetchWithKickFallback(pType: String?): String {
+                return try {
+                    withKickFallback(fetchWith(pType))
+                } catch (e: Exception) {
+                    if (e.message == C.FAILED_INTEGRITY_CHECK) throw e
+                    kickPlaybackUrl(xtraModule, channelLogin) ?: throw e
+                }
+            }
+
             if (swapPlusActive && resolvedPlayerType == "embed") {
                 val url = try {
                     fetchWith("embed")
@@ -7342,7 +7352,7 @@ class ExoPlayerService : BasePlaybackService() {
                 return withKickFallback(url)
             }
 
-            return withKickFallback(fetchWith(resolvedPlayerType))
+            return fetchWithKickFallback(resolvedPlayerType)
         }
 
         /**

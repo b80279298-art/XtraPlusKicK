@@ -28,6 +28,7 @@ class FollowedStreamsViewModel(
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
     private val graphQLRepository: GraphQLRepository,
     private val helixRepository: HelixRepository,
+    private val kickWebApi: com.github.andreyasadchy.xtra.kick.api.KickWebApi,
 ) : ViewModel() {
 
     val sortState = MutableStateFlow(applicationContext.prefs().getString(C.TV_FOLLOWED_LIVE_SORT, "viewers") ?: "viewers")
@@ -54,7 +55,16 @@ class FollowedStreamsViewModel(
     }
 
     /** Source of the list, also used by the player to load the list again (the other streams, left / right). */
-    fun createSource() = FollowedStreamsDataSource(
+    fun createSource(): androidx.paging.PagingSource<Int, com.github.andreyasadchy.xtra.model.ui.Stream> {
+        // No Twitch account: the followed channels are Kick slugs, resolve them on Kick.
+        if (applicationContext.tokenPrefs().getString(C.USER_ID, null).isNullOrBlank()) {
+            return com.github.andreyasadchy.xtra.kick.datasource.KickFollowedStreamsDataSource(
+                localChannelFollowsRepository = localChannelFollowsRepository,
+                kickWebApi = kickWebApi,
+                sort = sortState.value,
+            )
+        }
+        return FollowedStreamsDataSource(
         userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
         localChannelFollowsRepository = localChannelFollowsRepository,
         gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
@@ -70,13 +80,14 @@ class FollowedStreamsViewModel(
             emptyMap()
         },
     )
+    }
 
     companion object {
         val FollowedStreamsViewModelFactory = viewModelFactory {
             initializer {
                 val application = (this[APPLICATION_KEY] as XtraApp)
                 val xtraModule = application.xtraModule
-                FollowedStreamsViewModel(application.applicationContext, xtraModule.localChannelFollowsRepository, xtraModule.graphQLRepository, xtraModule.helixRepository)
+                FollowedStreamsViewModel(application.applicationContext, xtraModule.localChannelFollowsRepository, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.kickWebApi)
             }
         }
     }

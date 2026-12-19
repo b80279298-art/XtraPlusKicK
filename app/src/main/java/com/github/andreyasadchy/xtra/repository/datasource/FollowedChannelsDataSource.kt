@@ -152,8 +152,10 @@ class FollowedChannelsDataSource(
                     }
                 }
             }
+            // Local follows are Kick slugs now: never resolve them by id on Twitch, a Kick id
+            // can match another Twitch channel (wrong avatar, and it renames the local follow).
             list.filter {
-                it.lastBroadcast == null || it.profileImageURL == null
+                !it.localFollow && (it.lastBroadcast == null || it.profileImageURL == null)
             }.mapNotNull { it.id }.chunked(100).forEach { ids ->
                 val response = graphQLRepository.loadQueryUsersLastBroadcast(networkLibrary, gqlHeaders, ids)
                 if (enableIntegrity) {
