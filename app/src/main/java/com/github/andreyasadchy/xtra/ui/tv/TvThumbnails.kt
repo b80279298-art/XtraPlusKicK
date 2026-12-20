@@ -168,6 +168,9 @@ object TvThumbnails {
 
     fun withStamp(url: String?, stamp: Long): String? {
         if (url.isNullOrBlank() || url.contains("404_preview")) return url
+        // Only Twitch previews change every few minutes; other services (Kick) reject extra parameters.
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase()
+        if (host == null || !(host.endsWith("jtvnw.net") || host.endsWith("twitch.tv"))) return url
         return url + (if (url.contains('?')) "&" else "?") + "t=" + stamp
     }
 

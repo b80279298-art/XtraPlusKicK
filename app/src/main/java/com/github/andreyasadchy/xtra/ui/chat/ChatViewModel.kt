@@ -2014,16 +2014,14 @@ class ChatViewModel(
         val sender = message.sender
         val username = sender?.username?.takeIf { it.isNotBlank() }
         val reply = message.repliesTo
-        val (content, emotes) = kickContentAndEmotes(message.content)
         return ChatMessage(
             type = if (reply != null) ChatMessage.REPLY_MESSAGE else ChatMessage.USER_MESSAGE,
             id = message.stableId,
             userId = sender?.userId?.toString() ?: sender?.id?.toString(),
             userLogin = username,
             userName = username,
-            message = content,
+            message = kickContent(message.content),
             color = sender?.identity?.color ?: sender?.identity?.usernameColor,
-            emotes = emotes,
             reply = reply?.let {
                 Reply(
                     threadParentId = it.messageId,
@@ -2037,54 +2035,46 @@ class ChatViewModel(
 
     /**
      * Kick writes emotes inline as `[emote:id:name]`: the text keeps the name
-     * (as its own word) and each emote is registered in [localTwitchEmotes],
-     * where the chat adapter resolves Twitch emotes by id, with its Kick image.
+     * as its own word and each emote is registered in [thirdPartyEmotes], the
+     * list the chat adapter draws with the emote URL (the Twitch list resolves
+     * by id against the Twitch CDN and would show a broken image for Kick).
      */
-    private fun kickContentAndEmotes(raw: String): Pair<String, List<TwitchEmote>?> {
+    private fun kickContent(raw: String): String {
         if (!raw.contains("[emote:")) {
-            return raw to null
+            return raw
         }
         val builder = StringBuilder(raw.length)
-        val emotes = mutableListOf<TwitchEmote>()
-        var codePoints = 0
         val segments = parseKickChatContent(raw)
         segments.forEachIndexed { index, segment ->
             when (segment) {
-                is KickChatSegment.Text -> {
-                    builder.append(segment.text)
-                    codePoints += segment.text.codePointCount(0, segment.text.length)
-                }
+                is KickChatSegment.Text -> builder.append(segment.text)
                 is KickChatSegment.Emote -> {
                     if (builder.isNotEmpty() && !builder.last().isWhitespace()) {
                         builder.append(' ')
-                        codePoints++
                     }
-                    val nameLength = segment.name.codePointCount(0, segment.name.length)
                     val url = "${KickConfig.EMOTE_CDN_URL}/${segment.id}/fullsize"
-                    synchronized(localTwitchEmotes) {
-                        if (localTwitchEmotes.none { it.id == segment.id }) {
-                            localTwitchEmotes += TwitchEmote(
-                                id = segment.id,
+                    synchronized(thirdPartyEmotes) {
+                        if (thirdPartyEmotes.none { it.name == segment.name }) {
+                            thirdPartyEmotes += Emote(
                                 name = segment.name,
                                 url1x = url,
                                 url2x = url,
                                 url3x = url,
                                 url4x = url,
+                                format = "gif",
+                                isAnimated = true,
                             )
                         }
                     }
-                    emotes += TwitchEmote(id = segment.id, begin = codePoints, end = codePoints + nameLength - 1)
                     builder.append(segment.name)
-                    codePoints += nameLength
                     val next = segments.getOrNull(index + 1)
                     if (next is KickChatSegment.Text && next.text.isNotEmpty() && !next.text.first().isWhitespace()) {
                         builder.append(' ')
-                        codePoints++
                     }
                 }
             }
         }
-        return builder.toString() to emotes.ifEmpty { null }
+        return builder.toString()
     }
 
     fun stopLiveChat() {
