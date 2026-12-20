@@ -1,9 +1,11 @@
 package com.github.andreyasadchy.xtra.kick.chat
 
+import android.os.SystemClock
 import com.github.andreyasadchy.xtra.kick.api.KickWebApi
 import com.github.andreyasadchy.xtra.kick.model.KickChatMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -19,6 +21,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -39,11 +42,17 @@ class KickCentrifugoChatTransport(
     @Volatile private var listener: KickChatListener? = null
     @Volatile private var manuallyClosed = false
     @Volatile private var retry = 0
+    @Volatile private var lastFrameAt = 0L
+    private var watchdogJob: Job? = null
     private var scope: CoroutineScope? = null
     private var chatroomId: Long = 0
     private var channelId: Long? = null
     private val commandId = AtomicInteger(1)
     private val deduplicator = KickMessageDeduplicator()
+    // Pings detect a dead socket (half open connection) and fail the web socket callback.
+    private val webSocketClient = okHttpClient.newBuilder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
 
     override suspend fun connect(chatroomId: Long, channelId: Long?, listener: KickChatListener) {
         disconnect()
@@ -59,6 +68,8 @@ class KickCentrifugoChatTransport(
 
     override fun disconnect() {
         manuallyClosed = true
+        watchdogJob?.cancel()
+        watchdogJob = null
         webSocket?.close(1000, null)
         webSocket = null
         listener = null
@@ -77,11 +88,13 @@ class KickCentrifugoChatTransport(
             return
         }
         val chatroom = chatroomId
-        webSocket = okHttpClient.newWebSocket(
+        webSocket = webSocketClient.newWebSocket(
             Request.Builder().url(wsUrl).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     retry = 0
+                    lastFrameAt = SystemClock.elapsedRealtime()
+                    startWatchdog()
                     webSocket.send(command("connect", buildJsonObject { put("token", token) }))
                 }
 
@@ -90,13 +103,13 @@ class KickCentrifugoChatTransport(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (manuallyClosed) return
+                    if (manuallyClosed || this@KickCentrifugoChatTransport.webSocket !== webSocket) return
                     currentListener.onDisconnected(t)
                     scheduleReconnect()
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (manuallyClosed) return
+                    if (manuallyClosed || this@KickCentrifugoChatTransport.webSocket !== webSocket) return
                     currentListener.onDisconnected(null)
                     scheduleReconnect()
                 }
@@ -106,6 +119,8 @@ class KickCentrifugoChatTransport(
 
     private fun scheduleReconnect() {
         val reconnectScope = scope ?: return
+        watchdogJob?.cancel()
+        watchdogJob = null
         val delayMs = (1000L shl retry.coerceAtMost(5)).coerceAtMost(30_000L)
         retry++
         reconnectScope.launch {
@@ -116,17 +131,43 @@ class KickCentrifugoChatTransport(
         }
     }
 
+    /**
+     * A websocket can die silently (no close frame, half open connection): when
+     * nothing (not even a Centrifugo ping) arrives for a minute, force a failure
+     * so the transport reconnects.
+     */
+    private fun startWatchdog() {
+        val watchdogScope = scope ?: return
+        watchdogJob?.cancel()
+        watchdogJob = watchdogScope.launch {
+            while (!manuallyClosed) {
+                delay(WATCHDOG_CHECK_MS)
+                val socket = webSocket ?: return@launch
+                if (SystemClock.elapsedRealtime() - lastFrameAt > DEAD_SOCKET_MS) {
+                    socket.cancel()
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun command(name: String, payload: JsonObject): String = buildJsonObject {
         put("id", commandId.getAndIncrement())
         put(name, payload)
     }.toString()
 
     private fun handle(webSocket: WebSocket, chatroomId: Long, text: String) {
+        lastFrameAt = SystemClock.elapsedRealtime()
         if (text == "{}") {
             webSocket.send("{}")
             return
         }
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return
+        if (root.containsKey("disconnect")) {
+            // The server ended the session (expired token, shutdown...): reconnect.
+            webSocket.cancel()
+            return
+        }
         if (root.containsKey("connect")) {
             listOf("chatrooms.$chatroomId.v2", "chatroom_$chatroomId").forEach { channel ->
                 webSocket.send(command("subscribe", buildJsonObject { put("channel", channel) }))
@@ -135,6 +176,11 @@ class KickCentrifugoChatTransport(
             return
         }
         if (root.containsKey("subscribe")) {
+            val subscribe = root["subscribe"] as? JsonObject
+            if (subscribe?.containsKey("error") == true) {
+                // Subscription refused (expired token...): reconnect with a fresh one.
+                webSocket.cancel()
+            }
             return
         }
         val pub = (root["push"] as? JsonObject)?.get("pub") as? JsonObject ?: return
@@ -159,6 +205,11 @@ class KickCentrifugoChatTransport(
     }
 
     companion object {
+        private const val WATCHDOG_CHECK_MS = 15_000L
+
+        /** Centrifugo pings every ~25s; a minute of silence means the socket is dead. */
+        private const val DEAD_SOCKET_MS = 60_000L
+
         /** Fallback when the web API does not list a Centrifugo URL. */
         const val DEFAULT_WS_URL = "wss://realtime.us-east-1.platform.kick.com/connection/websocket"
     }
